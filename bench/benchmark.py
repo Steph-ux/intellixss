@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import sys
 import time
@@ -26,7 +27,7 @@ from intellixss.scanner.orchestrator import Scanner
 
 ROOT = Path(__file__).resolve().parent.parent
 BASE = "https://portswigger.net"
-COOKIE_FILE = Path(r"D:\tmp\cookie.py")
+COOKIE_FILE = Path(os.environ.get("IXSS_COOKIE_FILE", r"D:\tmp\cookie.py"))
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
 
 LABS = [
@@ -72,6 +73,8 @@ def build_opener():
     # though the export is valid. Sending the jar as one explicit ``Cookie``
     # header keeps every value the browser held — which is what the site sees
     # from the browser itself.
+    if not COOKIE_FILE.exists():
+        return urllib.request.build_opener(urllib.request.BaseHandler()), ""
     raw = json.load(open(COOKIE_FILE, encoding="utf-8-sig"))
     parts = [
         f"{c['name']}={c['value']}"
