@@ -5,7 +5,11 @@ Usage:
     python _psbench.py 0 6        # labs 0..5 inclusive
     python _psbench.py --list     # show the roster
 
-The session cookie is read from ``D:\\tmp\\cookie.py`` (browser cookie export).
+The session cookie is read from a browser cookie export (JSON array of cookies)
+found at ``$INTELLIXSS_COOKIE_FILE``, defaulting to
+``~/.config/intellixss/portswigger-cookies.json``. The export is read on the
+first lab request, not on import, so ``--list`` and the merge tests need no
+session at all.
 Each lab is launched through ``/academy/labs/launch/<LABID>``; the redirect
 target is the live instance host.
 """
@@ -13,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import sys
 import time
@@ -20,13 +25,23 @@ import urllib.request
 from http.cookiejar import Cookie, CookieJar
 from pathlib import Path
 
+# The documented invocation is ``python bench/benchmark.py``: Python puts the
+# script's own directory on sys.path, not the repository root, so the package
+# is unresolvable unless the root is added here.
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
 from intellixss.auth import AuthConfig
 from intellixss.config import Config
 from intellixss.scanner.orchestrator import Scanner
 
-ROOT = Path(__file__).resolve().parent.parent
 BASE = "https://portswigger.net"
-COOKIE_FILE = Path(r"D:\tmp\cookie.py")
+COOKIE_FILE = Path(
+    os.environ.get(
+        "INTELLIXSS_COOKIE_FILE", "~/.config/intellixss/portswigger-cookies.json"
+    )
+).expanduser()
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
 
 LABS = [
@@ -83,17 +98,39 @@ def build_opener():
     return urllib.request.build_opener(urllib.request.BaseHandler()), "; ".join(parts)
 
 
-OPENER, COOKIE_HEADER = build_opener()
+_PLAIN = urllib.request.build_opener()
+_SESSION = None
+
+
+def _session():
+    """Build the cookie-carrying opener on the first lab request.
+
+    Reading the export at import time made the module unloadable without one:
+    pytest could not collect the merge tests, and ``--list`` needed a session
+    it never sends. The missing file is reported against the path that was
+    looked for, once, instead of surfacing as a retried scan error.
+    """
+    global _SESSION
+    if _SESSION is None:
+        if not COOKIE_FILE.is_file():
+            raise SystemExit(
+                f"no PortSwigger cookie export at {COOKIE_FILE}; export your "
+                f"browser cookies there or set INTELLIXSS_COOKIE_FILE"
+            )
+        _SESSION = build_opener()
+    return _SESSION
 
 
 def get(url: str) -> tuple[int, str, str]:
     headers = dict(UA)
+    opener = _PLAIN
     if "portswigger.net" in url:
-        headers["Cookie"] = COOKIE_HEADER
+        opener, cookie_header = _session()
+        headers["Cookie"] = cookie_header
     last = ""
     for attempt in range(3):
         try:
-            r = OPENER.open(urllib.request.Request(url, headers=headers), timeout=45)
+            r = opener.open(urllib.request.Request(url, headers=headers), timeout=45)
             return r.status, r.geturl(), r.read().decode("utf-8", "replace")
         except urllib.error.HTTPError as e:
             return e.code, url, e.read().decode("utf-8", "replace")
