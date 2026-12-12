@@ -219,14 +219,24 @@ def is_payload_effective(
     # reported vulnerable. Entity-encoded payloads that really do execute are
     # handled by the JSON/JS-attribute paths above, where the browser decodes
     # the value before interpreting it.
+    # Inside a <script> JS string/template/code position the browser keeps the
+    # payload as inert string data unless the injection really breaks the quote
+    # or closes the <script> element. The raw HTML-tag oracle only sees that
+    # "<img onerror=…>" survived and would misread that inert echo as a live
+    # tag, so an app that escapes the delimiter ("\/" in "<\/script>", "\"" in
+    # a JS string) would be reported vulnerable. Judge JS contexts by breakout
+    # only, and that oracle verifies the breakout survived *raw* in the output.
+    _JS_CTX = ("js_code", "js_string_double", "js_string_single", "js_template", "script_tag")
+    if ctx in _JS_CTX:
+        if score >= 0.5 and _js_string_breakout_executable(payload, response, ctx):
+            return True, "js_string_breakout"
+        return False, f"js_benign_reflection:score={score:.2f}"
+
     if score >= 1.0:
         if _html_tag_executable(payload, response):
             return True, "raw_executable_reflection"
         if _event_handler_executable(payload, response):
             return True, "raw_event_handler"
-        if ctx in ("js_code", "js_string_double", "js_string_single", "js_template"):
-            if _js_string_breakout_executable(payload, response, ctx):
-                return True, "js_string_breakout"
         return False, "raw_benign_reflection"
 
     # Partial scores: ambient token matches only — require distinctive markers.
@@ -688,18 +698,44 @@ def _js_string_breakout_executable(payload: str, decoded: str, ctx: str) -> bool
                 return True
             if _EXFIL_STMT.search(payload):
                 return True
-        if re.search(r"""['"`]\s*;\s*(?:alert|prompt|confirm)|</script>""", payload, re.I):
+        # The breakout only counts when its delimiter survived as *raw* source
+        # in the response. An app that escapes "/" to "\/" leaves "<\/script>"
+        # (never a close) and one that escapes the quote leaves "\";alert"
+        # (inert string data); the injected "<img onerror=…>" text survives
+        # either way, so judging the payload text alone reports those as live.
+        if _raw_js_breakout(payload, decoded):
             return True
         # A statement that fetches a marker host is an execution primitive: the
         # request is the proof, and it needs neither ``alert`` nor a backtick.
-        if _EXFIL_STMT.search(payload):
+        if _EXFIL_STMT.search(payload) and _EXFIL_STMT.search(decoded):
             return True
         # A run of backslashes before the quote is the breakout: whatever the
         # app escaped, an even run reads as a literal backslash and the quote
         # then really closes the string.
-        return bool(_BS_TEXT.search(payload))
-    if ctx == "js_code":
-        return bool(re.search(r"(?:alert|prompt|confirm)\s*(?:\(|`)", payload, re.I))
+        return bool(_BS_TEXT.search(payload) and _BS_TEXT.search(decoded))
+    if ctx in ("js_code", "script_tag"):
+        return bool(
+            re.search(r"(?:alert|prompt|confirm)\s*(?:\(|`)", payload, re.I)
+            and re.search(r"(?:alert|prompt|confirm)\s*(?:\(|`)", decoded, re.I)
+        )
+    return False
+
+
+def _raw_js_breakout(payload: str, resp: str) -> bool:
+    """A JS string / ``<script>`` breakout counts only when the delimiter that
+    makes it a breakout survived un-escaped in the response.
+
+    Two forms execute, and each has an inert twin the output encoding produces:
+
+    * closing the element — ``</script><tag …>`` runs, ``<\\/script><tag …>``
+      is text, because the HTML tokenizer never sees ``</script`` in the twin;
+    * breaking the string — ``";alert(1)`` runs, ``\\";alert(1)`` is text.
+    """
+    mt = re.search(r"</script\s*>\s*<(\w+)", payload, re.I)
+    if mt and re.search(rf"</script\s*>\s*<{re.escape(mt.group(1))}\b", resp, re.I):
+        return True
+    if re.search(r"""(?<!\\)['"`]\s*(?:;|\)|\+|,|-)?\s*(?:alert|prompt|confirm|eval)\s*[(`]""", resp, re.I):
+        return True
     return False
 
 
