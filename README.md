@@ -1,7 +1,7 @@
 # IntelliXSS
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](requirements.txt)
-[![Tests](https://img.shields.io/badge/tests-283%20passing-brightgreen)](#tests)
+[![Tests](https://img.shields.io/badge/tests-683%20passing-brightgreen)](#tests)
 [![PortSwigger labs](https://img.shields.io/badge/PortSwigger%20labs-29%2F30%20confirmed-brightgreen)](#accuracy)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
@@ -135,12 +135,20 @@ beacons.
 ## What it detects
 
 - **Reflected** in HTML text, quoted and unquoted attributes, comments,
-  `<title>`, script strings, inline handlers, and inside `<script>` blocks.
-- **DOM**, where a *source* demonstrably reaches a *sink*. Taint is propagated
-  to a fixed point, so a source that never reaches a sink is not reported.
-  Sinks include `innerHTML`, `eval`, `document.write`, `insertAdjacentHTML`,
-  `script.src`, `form.action`, `iframe.src` and `location` assignment; the
-  payload is chosen per sink family.
+  `<title>`, script strings and templates, inline handlers, inside `<script>`
+  blocks, and in every raw-text element — `<textarea>`, `<xmp>`, `<iframe>`,
+  `<noembed>`, `<noframes>` and `<noscript>` — each judged by its own
+  close-then-open rule, so an inert echo inside one is never mistaken for a tag.
+- **DOM**, where a *source* demonstrably reaches a *sink*. A real
+  JavaScript parse tree runs beside the regex rules; taint is propagated to a
+  fixed point and **cleared at sanitizers** (`encodeURIComponent`,
+  `DOMPurify.sanitize`, …), so a source that never reaches a sink unencoded is
+  not reported. Sources include `location.*` (hash/search/href/pathname),
+  `document.cookie`/`referrer`/`URL`, `window.name` and web storage; sinks
+  include `innerHTML`, `eval`, `document.write`, `insertAdjacentHTML`,
+  `DOMParser.parseFromString`, `Range.createContextualFragment`,
+  `setHTMLUnsafe`, `script.src`, `form.action`, `iframe.src` and `location`
+  assignment; the payload is chosen per sink family.
 - **Browser-owned sources** (`document.referrer`, `window.name`, cookies) are
   seeded before the document parses, so the finding is proven or not.
 - **Stored**, server-side and client-side (form to render), including flows
@@ -186,8 +194,11 @@ score cannot be raised by reporting everything as vulnerable.
 
 ![HTML report produced by the same scan](docs/report.png)
 
-Both images come from a real run: `docs/console.png` is the scanner's own
-output, `docs/report.png` the report it wrote. Regenerate with
+Both images come from a real run against a small local demo page (three live
+contexts — HTML text, a double-quoted attribute, a raw-text `<xmp>` — and one
+correctly-escaped parameter the scanner leaves unreported). `docs/console.png`
+is the scanner's own output, `docs/report.png` the report it wrote. Nothing is
+hand-drawn and no lab account or network is needed: regenerate with
 `python bench/screenshots.py`.
 
 ### Per-lab results
@@ -262,35 +273,37 @@ Full method, per-surface results and the reason for each miss:
 ### Versus Dalfox and XSStrike
 
 A labelled range (`bench/range.py`) points every scanner at the identical
-endpoints — ten exploitable across distinct contexts, eleven clean controls that
-reflect safely or not at all (one served under a strict CSP) — and scores each
-the same way. XSStrike is scored by its own `Efficiency` metric (a payload at
-100 = working), not its recon lines, so the comparison is fair to it. Measured
-run (`python bench/compare.py --with-xsstrike ./XSStrike`):
+endpoints — twelve exploitable across distinct contexts, thirteen clean controls
+that reflect safely or not at all (one served under a strict CSP) — and scores
+each the same way. XSStrike is scored by its own `Efficiency` metric (a payload
+at 100 = working), not its recon lines, so the comparison is fair to it.
+Measured run (`python bench/compare.py --with-xsstrike ./XSStrike`):
 
 | Scanner | Recall | Confirmed by execution | False positives | Precision | Time |
 |---------|--------|------------------------|-----------------|-----------|------|
-| **IntelliXSS** | **10/10** | **10/10** | **0/11** | **100%** | **78s** |
-| Dalfox | 10/10 | 10/10 | 8/11 | 56% | 248s |
-| XSStrike | 10/10 | 0/10 | 1/11 | 91% | 103s |
+| **IntelliXSS** | **12/12** | **12/12** | **0/13** | **100%** | **89s** |
+| Dalfox | 12/12 | 10/12 | 10/13 | 55% | 303s |
+| XSStrike | 12/12 | 0/12 | 2/13 | 86% | 141s |
 
 All three find every vulnerable endpoint. They separate on **precision** and
 **proof**, and IntelliXSS leads both:
 
-- **Dalfox** confirms its findings in a browser but reports eight reflections
-  that cannot be exploited (a stripped `<`, an escaped attribute quote, a
-  neutralised JS string, payloads inert inside `<textarea>`/`<title>`/
-  `<noscript>`/`<template>`, and one under a strict CSP): 56% precision. One —
-  the `<template>` case — it even reports as *verified*, though a real browser
-  never runs it: a confirmation that is itself wrong.
+- **Dalfox** confirms most of its findings in a browser but reports ten
+  reflections that cannot be exploited (a stripped `<`, an escaped attribute
+  quote, a neutralised JS string, a `"/"`-escaped `<\/script>`, payloads inert
+  inside `<textarea>`/`<title>`/`<noscript>`/`<template>`/`<xmp>`, and one under
+  a strict CSP): 55% precision. One — the `<template>` case — it even reports as
+  *verified*, though a real browser never runs it: a confirmation that is itself
+  wrong.
 - **XSStrike** confirms nothing (no browser, every finding reflection-only,
-  `0/10` proven) and false-positives on the strict-CSP reflection it has no way
-  to evaluate: 91% precision.
+  `0/12` proven) and false-positives on the strict-CSP reflection and the inert
+  `<xmp>` control it has no way to evaluate: 86% precision.
 - **IntelliXSS** reports none of the dead reflections — its headless browser and
-  per-page CSP analysis agree that inert-container, escaped, and CSP-blocked
-  reflections do not run — *and* replays all ten real ones with the payload's
-  own marker: **100% precision and 10/10 proven**, in roughly a third of
-  Dalfox's time.
+  per-page CSP analysis agree that inert-container, raw-text, escaped and
+  CSP-blocked reflections do not run — *and* replays all twelve real ones with
+  the payload's own marker: **100% precision and 12/12 proven**, in under a third
+  of Dalfox's time. On the inert-`<xmp>` control it is the *only* scanner that
+  stays clean (both competitors false-positive).
 
 That is the thesis, measured: a finding is only as strong as its evidence.
 IntelliXSS is strictly better than Dalfox on precision and than XSStrike on

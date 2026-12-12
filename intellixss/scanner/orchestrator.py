@@ -27,6 +27,7 @@ from typing import Dict, List, Optional, Tuple
 from urllib.parse import parse_qsl, quote, urlencode, urljoin, urlparse, urlunparse
 from colorama import Fore, Style, init as colorama_init
 
+from intellixss import __version__
 from intellixss.analysis.charprobe import (
     analyze_char_probe,
     analyze_char_probe_at,
@@ -292,7 +293,7 @@ class Scanner:
         self._csp_by_page = {}
         self._client = None
         self._csp_gated_ids = set()
-        self._log(f"IntelliXSS v3.3 — scanning {target_url}", "title")
+        self._log(f"IntelliXSS v{__version__} — scanning {target_url}", "title")
         self._log(
             f"workers={self.config.workers}  rate={self.config.rate_limit}/s  "
             f"browser={'on' if self.config.use_browser else 'off'}  "
