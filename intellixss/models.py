@@ -24,6 +24,14 @@ class InjectionContext(str, Enum):
     CSS_VALUE = "css_value"
     TEXTAREA = "textarea"
     TITLE = "title"
+    # Other raw-text elements: content is literal text until the close tag, so a
+    # payload is live only once it closes the element and opens real markup —
+    # the same rule as textarea, with a different closing token per element.
+    RAWTEXT_XMP = "rawtext_xmp"
+    RAWTEXT_IFRAME = "rawtext_iframe"
+    RAWTEXT_NOEMBED = "rawtext_noembed"
+    RAWTEXT_NOFRAMES = "rawtext_noframes"
+    NOSCRIPT = "noscript"
     SCRIPT_TAG = "script_tag"
     URL_FRAGMENT = "url_fragment"
     JS_IN_ATTR = "js_in_attr"
@@ -51,6 +59,11 @@ _CONTEXT_LABELS = {
     InjectionContext.CSS_VALUE: "CSS block",
     InjectionContext.TEXTAREA: "textarea",
     InjectionContext.TITLE: "title tag",
+    InjectionContext.RAWTEXT_XMP: "xmp (raw text)",
+    InjectionContext.RAWTEXT_IFRAME: "iframe body (raw text)",
+    InjectionContext.RAWTEXT_NOEMBED: "noembed (raw text)",
+    InjectionContext.RAWTEXT_NOFRAMES: "noframes (raw text)",
+    InjectionContext.NOSCRIPT: "noscript (raw text, scripting on)",
     InjectionContext.SCRIPT_TAG: "script tag",
     InjectionContext.URL_FRAGMENT: "URL fragment (DOM)",
     InjectionContext.JS_IN_ATTR: "JS inside event attribute",

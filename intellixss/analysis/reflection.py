@@ -7,6 +7,19 @@ import re
 from typing import List, Optional, Tuple
 from urllib.parse import unquote
 
+# Injection-context value -> the raw-text element whose close token a payload
+# must emit to break out. The context carries a descriptive name; the breakout
+# oracle needs the bare element.
+_RAWTEXT_ELEMENT = {
+    "textarea": "textarea",
+    "title": "title",
+    "rawtext_xmp": "xmp",
+    "rawtext_iframe": "iframe",
+    "rawtext_noembed": "noembed",
+    "rawtext_noframes": "noframes",
+    "noscript": "noscript",
+}
+
 
 def find_reflection(response: str, needle: str, window: int = 80) -> Optional[str]:
     """Return a snippet around the first reflection of *needle* (raw or decoded forms)."""
@@ -144,7 +157,7 @@ def is_payload_effective(
     # closing tag at the end of the template does not count. A scanner that
     # scores by character survival sees the tag and calls it executable; it is
     # not, and this is where "reflected" and "executes" diverge.
-    if ctx in ("textarea", "title", "html_comment"):
+    if ctx in ("textarea", "title", "html_comment") or ctx in _RAWTEXT_ELEMENT:
         return _rawtext_executable(payload, response, ctx)
 
     # --- href context: only navigable script URLs ---
@@ -786,7 +799,7 @@ def _rawtext_executable(payload: str, response: str, ctx: str):
             return True, "comment_breakout"
         return False, "comment_close_stripped"
 
-    element = ctx  # "textarea" | "title"
+    element = _RAWTEXT_ELEMENT.get(ctx, ctx)  # "textarea" | "title" | "xmp" | …
     m = re.search(rf"</\s*{element}\s*>\s*<\s*([a-zA-Z][\w-]*)", payload, re.I)
     if not m:
         return False, f"rawtext_{element}_not_broken_out"

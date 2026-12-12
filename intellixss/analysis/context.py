@@ -35,6 +35,23 @@ from intellixss.models import InjectionContext
 _WS = " \t\n\r\f"
 # Raw text elements: content is not parsed as markup until the close tag.
 _RAW_TEXT = {"script", "style", "textarea", "title", "xmp", "iframe", "noembed", "noframes"}
+# With scripting enabled — which is the case in every browser IntelliXSS
+# confirms in — ``<noscript>`` content is raw text too, so markup placed in it
+# is inert until the element is closed. The static walker treats it the same.
+_RAW_TEXT = _RAW_TEXT | {"noscript"}
+
+# Raw-text element name -> injection context. ``style`` and ``script`` are
+# handled apart (CSS and JS); every other raw-text element breaks out the same
+# way textarea does, but with its own closing token.
+_RAW_CONTEXT = {
+    "textarea": InjectionContext.TEXTAREA,
+    "title": InjectionContext.TITLE,
+    "xmp": InjectionContext.RAWTEXT_XMP,
+    "iframe": InjectionContext.RAWTEXT_IFRAME,
+    "noembed": InjectionContext.RAWTEXT_NOEMBED,
+    "noframes": InjectionContext.RAWTEXT_NOFRAMES,
+    "noscript": InjectionContext.NOSCRIPT,
+}
 
 # Attributes whose value is a URL → javascript:/data: are live vectors.
 _URL_ATTRS = {
@@ -700,12 +717,10 @@ def _walk(
         return InjectionContext.HTML_COMMENT, tag_l, attr_l, quote, js_quote, tail
 
     if state == _RAW:
-        if raw_name in ("textarea",):
-            return InjectionContext.TEXTAREA, tag_l, attr_l, quote, js_quote, tail
-        if raw_name == "title":
-            return InjectionContext.TITLE, tag_l, attr_l, quote, js_quote, tail
         if raw_name == "style":
             return InjectionContext.CSS_VALUE, tag_l, attr_l, quote, js_quote, tail
+        if raw_name in _RAW_CONTEXT:
+            return _RAW_CONTEXT[raw_name], tag_l, attr_l, quote, js_quote, tail
         # script → JS context
         return (
             _js_context_from(js_quote, "".join(js_text[-400:])),
