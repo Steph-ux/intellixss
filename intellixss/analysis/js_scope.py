@@ -162,6 +162,9 @@ _SOURCE_MEMBERS: Dict[Tuple[str, str], str] = {
     ("document", "documentURI"): "document.documentURI",
     ("document", "referrer"): "document.referrer",
     ("window", "name"): "window.name",
+    # Equally attacker-controlled, equally common in real DOM-XSS:
+    ("location", "pathname"): "location.pathname",
+    ("document", "cookie"): "document.cookie",
 }
 
 # ``document.location.hash`` is ``location.hash``: the same object, named by the
@@ -230,6 +233,10 @@ _SINK_METHODS: Dict[str, Tuple[str, str]] = {
     "html": ("jquery.html", "html"),
     "append": ("jquery.append", "html"),
     "prepend": ("jquery.prepend", "html"),
+    # Parse-a-string-to-markup sinks every modern DOM-XSS corpus includes:
+    "parseFromString": ("DOMParser", "html"),           # new DOMParser().parseFromString(s,'text/html')
+    "createContextualFragment": ("createContextualFragment", "html"),  # Range
+    "setHTMLUnsafe": ("setHTMLUnsafe", "html"),          # Element/ShadowRoot
     # AOT-compiled Angular passes the bound property name as an argument:
     # ``ɵɵproperty("innerHTML", value, …)``. The first argument names the sink,
     # the second is the value.
@@ -290,7 +297,8 @@ def _is_verb_prefix(prop: str) -> bool:
 
 _HTML_SINKS = {"innerHTML", "insertAdjacentHTML", "document.write", "jquery.html",
                "jquery.append", "jquery.prepend", "jquery_selector", "setAttribute_on",
-               "inline_handler_assign"}
+               "inline_handler_assign",
+               "DOMParser", "createContextualFragment", "setHTMLUnsafe"}
 
 
 def _text(node: Node, src: bytes) -> str:

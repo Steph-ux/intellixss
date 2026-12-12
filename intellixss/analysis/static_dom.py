@@ -115,6 +115,8 @@ _SOURCE_PATTERNS: List[Tuple[str, str]] = [
     (r"document\.location\.search", "location.search"),
     (r"document\.referrer", "document.referrer"),
     (r"window\.name", "window.name"),
+    (r"location\.pathname", "location.pathname"),
+    (r"document\.cookie", "document.cookie"),
     (r"\.getParameter\s*\(", "URL parameter"),
     # Client-side stores: a message persisted in localStorage/IndexedDB and
     # later re-parsed as HTML is stored XSS, not reflected.
@@ -136,6 +138,10 @@ _SINK_PATTERNS: List[Tuple[str, str, str]] = [
     (r"\binnerHTML\s*=", "innerHTML", "html"),
     (r"insertAdjacentHTML\s*\(", "insertAdjacentHTML", "html"),
     (r"document\.write(?:ln)?\s*\(", "document.write", "html"),
+    # Parse-string-to-markup sinks: DOMParser, Range fragment, setHTMLUnsafe.
+    (r"\.parseFromString\s*\(", "DOMParser", "html"),
+    (r"\.createContextualFragment\s*\(", "createContextualFragment", "html"),
+    (r"\.setHTMLUnsafe\s*\(", "setHTMLUnsafe", "html"),
     (r"\beval\s*\(", "eval", "code"),
     (r"setTimeout\s*\(\s*['\"]", "setTimeout_string", "code"),
     (r"setInterval\s*\(\s*['\"]", "setInterval_string", "code"),
@@ -171,7 +177,8 @@ _SINK_PATTERNS: List[Tuple[str, str, str]] = [
 
 _HTML_SINKS = {"jquery.html", "jquery.append", "jquery.prepend", "innerHTML",
                "insertAdjacentHTML", "document.write", "setAttribute_on",
-               "jquery_selector"}
+               "jquery_selector",
+               "DOMParser", "createContextualFragment", "setHTMLUnsafe"}
 
 # Builtins whose return value cannot carry an HTML/JS-breaking character, so a
 # source wrapped in one is neutralised before it reaches a sink.
