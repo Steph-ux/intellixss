@@ -172,6 +172,36 @@ _SINK_PATTERNS: List[Tuple[str, str, str]] = [
 _HTML_SINKS = {"jquery.html", "jquery.append", "jquery.prepend", "innerHTML",
                "insertAdjacentHTML", "document.write", "setAttribute_on",
                "jquery_selector"}
+
+# Builtins whose return value cannot carry an HTML/JS-breaking character, so a
+# source wrapped in one is neutralised before it reaches a sink.
+_SANITIZER_CALL = re.compile(
+    r"(?:encodeURIComponent|encodeURI|escape|btoa|Number|parseInt|parseFloat"
+    r"|JSON\.stringify|DOMPurify\.sanitize|CSS\.escape)\s*\($"
+)
+
+
+def _sanitized_at(window: str, pos: int) -> bool:
+    """True when the token at *pos* in *window* sits inside a sanitizer call.
+
+    Walks left from the token to the parenthesis that encloses it and checks
+    whether a sanitizer name opens it — ``encodeURIComponent(location.hash)``
+    shields ``location.hash``, while ``f(location.hash)`` does not.
+    """
+    if pos < 0:
+        return False
+    depth = 0
+    i = pos - 1
+    while i >= 0:
+        c = window[i]
+        if c == ")":
+            depth += 1
+        elif c == "(":
+            if depth == 0:
+                return bool(_SANITIZER_CALL.search(window[:i + 1]))
+            depth -= 1
+        i -= 1
+    return False
 _SRC_SINKS = {"script_or_img_src", "location_assign", "location.assign",
               "form_action", "frame_src", "jquery_attr_url"}
 # Sinks whose value is a URL the browser will follow: a ``javascript:`` payload
@@ -380,7 +410,11 @@ def _tainted_vars(
 
     def _name_taint(text: str, scope: Dict[str, str]) -> Optional[str]:
         for pat, label in _SOURCE_PATTERNS:
-            if re.search(pat, text):
+            ms = re.search(pat, text)
+            # A source wrapped in a sanitizer (``encodeURIComponent(location…)``,
+            # ``DOMPurify.sanitize(location…)``) no longer carries a value that
+            # can break out of markup, so it must not taint the bound name.
+            if ms and not _sanitized_at(text, ms.start()):
                 return label
         for var, label in scope.items():
             # A pattern that captures no group yields ``None`` here. Scanning
@@ -407,7 +441,8 @@ def _tainted_vars(
         # …`` is not a local and must not poison the map with a missing group.
         for pat, label in _SOURCE_PATTERNS:
             for m in _DECLARATOR_PATTERN.finditer(js):
-                if re.search(pat, m.group(3)):
+                ms = re.search(pat, m.group(3))
+                if ms and not _sanitized_at(m.group(3), ms.start()):
                     out.setdefault(m.group(2), label)
 
         # 2) functions returning / forwarding a tainted value become "name()"
@@ -659,7 +694,12 @@ def analyze_dom_flows(
     flows: List[Tuple[str, str, str]] = list(tree)
 
     present_sources = [label for pat, label in _SOURCE_PATTERNS if re.search(pat, js)]
-    if not present_sources and not tainted:
+    if not present_sources and not tainted and not tree:
+        # The tree engine can see a flow the regex rules cannot — a source
+        # reached through object destructuring (``const {search} = location``)
+        # names no ``location.search`` token for the patterns above. Returning
+        # ``[]`` here discarded those already-computed tree flows; fall through
+        # so they are de-duplicated and returned with the rest.
         return []
 
     for pat, sink, family in _SINK_PATTERNS:
@@ -669,10 +709,15 @@ def analyze_dom_flows(
             # identifier *after* the sink name, and a taint that only appears in
             # the argument is still a taint that reaches the sink.
             window = _sink_window(js, m.start())
-            # direct: location.hash used at the sink itself
-            direct = next(
-                (label for sp, label in _SOURCE_PATTERNS if re.search(sp, window)), None
-            )
+            # direct: location.hash used at the sink itself — unless a sanitizer
+            # wraps it (``innerHTML = encodeURIComponent(location.hash)``), where
+            # the value can no longer carry a markup-breaking character.
+            direct = None
+            for sp, label in _SOURCE_PATTERNS:
+                ms = re.search(sp, window)
+                if ms and not _sanitized_at(window, ms.start()):
+                    direct = label
+                    break
             if direct:
                 flows.append((direct, sink, family))
                 continue
@@ -682,6 +727,7 @@ def analyze_dom_flows(
                     src
                     for var, src in tainted.items()
                     if isinstance(var, str) and var and var in window and _ident_ref(var).search(window)
+                    and not _sanitized_at(window, window.find(var))
                 ),
                 None,
             )
@@ -822,7 +868,8 @@ def _concat_flows(
         ):
             built = m.group(0)
             for pat, label in _SOURCE_PATTERNS:
-                if re.search(pat, built):
+                ms = re.search(pat, built)
+                if ms and not _sanitized_at(built, ms.start()):
                     out.append((label, sink, "html"))
             for var, src in tainted.items():
                 # Only names the statement actually mentions are worth a

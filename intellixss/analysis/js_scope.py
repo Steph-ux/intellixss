@@ -179,6 +179,20 @@ _QUALIFIED_SOURCES: Dict[Tuple[str, str], str] = {
 _STORAGE_OBJECTS = {"localStorage": "localStorage", "sessionStorage": "sessionStorage"}
 _STORAGE_METHODS = {"getItem", "setItem"}
 
+# Functions whose return value cannot carry an HTML/JS-breaking character, so a
+# source passed through one is neutralised: ``el.innerHTML =
+# encodeURIComponent(location.hash)`` is not DOM-XSS. The call expression that
+# wraps a tainted argument in one of these stops propagating the taint — this
+# is what a parse-aware engine models and a character-survival metric cannot.
+# Matched on the callee's final name, so ``JSON.stringify`` and
+# ``DOMPurify.sanitize`` are covered by their last segment.
+_SANITIZER_NAMES = {
+    "encodeURIComponent", "encodeURI", "escape", "btoa",
+    "Number", "parseInt", "parseFloat",
+    "stringify",   # JSON.stringify
+    "sanitize",    # DOMPurify.sanitize
+}
+
 # Property assignment sinks: ``el.innerHTML = value``.
 #
 # ``src`` and ``href`` are the same property for two different consequences.
@@ -1410,6 +1424,18 @@ class _Resolver:
 
         if t == "call_expression":
             fn = _child(node, "function")
+            # A sanitizer neutralises whatever it is handed: the taint stops at
+            # the call, so neither the arguments nor the receiver propagate.
+            if fn is not None:
+                if fn.type == "identifier":
+                    _callee = self.src_bytes[fn.start_byte:fn.end_byte].decode("utf-8", "ignore")
+                elif fn.type in ("member_expression", "subscript_expression"):
+                    _, _callee, _ = _member_parts(fn, self.src_bytes)
+                    _callee = _callee or ""
+                else:
+                    _callee = ""
+                if _callee in _SANITIZER_NAMES:
+                    return None
             if fn is not None and fn.type in ("member_expression", "subscript_expression"):
                 base, prop, kind = _member_parts(fn, self.src_bytes)
                 if base in _STORAGE_OBJECTS and prop in _STORAGE_METHODS:
