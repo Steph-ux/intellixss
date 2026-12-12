@@ -157,5 +157,8 @@ async def scan_graphql_xss(
                     finding.confidence = 0.95
             findings.append(finding)
             log(f"    [VULN] GraphQL {mut}.{field}", "vuln")
-            return findings
+            # One confirmed payload is enough for *this* mutation, but a GraphQL
+            # API exposes many — keep scanning the rest instead of returning on
+            # the first hit (the same early-exit the stored pass already fixed).
+            break
     return findings
