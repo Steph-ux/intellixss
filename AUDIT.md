@@ -143,3 +143,65 @@ positive), IntelliXSS reports a blocked lead. See
   survive" check (`_an_element_survives`) is defeated by the sibling records.
   The finding is never dressed up as confirmed. Making confirmation robust to a
   pre-polluted render page (isolate the probe's own record) is the open part.
+
+## 5. Second audit (subagent-driven) — precision and coverage
+
+A follow-up audit ran three read-only reviewers in parallel (reflected-XSS
+engine, DOM/JS taint, discovery/plugins) against purpose-built local ranges.
+Each finding below is fixed and carries a regression test; the full suite is
+**683 passing**. Measured deltas are from the expanded `bench/range.py` (25
+endpoints) scanned by IntelliXSS end-to-end with the browser.
+
+**Precision (false positives removed).**
+
+* **JS string / `<script>` contexts were judged by the raw HTML-tag oracle.**
+  An injected `<img onerror=…>` reflected inside a still-open `<script>` string
+  is inert, but the oracle saw the surviving `<img` text and reported it. So an
+  app that correctly escaped the delimiter (`\/` in `<\/script>`, `\"` before
+  `;alert`) was graded vulnerable. These contexts are now judged by a breakout
+  oracle that verifies the breakout delimiter survived *raw*, and that the
+  delimiter *matches the string's own quote* (a `'` cannot close a `"` string).
+  New controls: `trap_js_slash_escaped`, `trap_js_escaped` — both clean now.
+  (`intellixss/analysis/reflection.py`,
+  `tests/test_js_context_breakout_precision.py`.)
+* **Raw-text elements other than textarea/title were mis-classified as JS.**
+  `<xmp>`, `<iframe>`, `<noembed>`, `<noframes>` fell through to the JS context,
+  so an inert `<svg onload>` sitting as literal text inside `<xmp>` was reported
+  executable. They are now first-class raw-text contexts, judged by the same
+  close-then-open rule as textarea. Control `trap_xmp` is clean.
+  (`context.py`, `models.py`, `reflection.py`,
+  `tests/test_rawtext_elements.py`.)
+* **DOM taint flowed through sanitizers.** `innerHTML =
+  encodeURIComponent(location.hash)` and `DOMPurify.sanitize(location.search)`
+  were reported though neither can carry a markup-breaking character. Both
+  engines (tree and regex) now stop taint at a sanitizer call.
+  (`js_scope.py`, `static_dom.py`, `tests/test_dom_sanitizer_and_destructuring.py`.)
+* **The open-redirect plugin's body guard was a no-op** (`payload.split(":")[0]`
+  is the literal word `javascript`), firing on any page containing
+  `javascript:`. It now requires the *marked* payload in a navigable position
+  (Location header or an href/src/action value).
+  (`plugins/redirect_xss.py`, `tests/test_redirect_guard_precision.py`.)
+
+**Recall (false negatives closed).**
+
+* **The DOM merge guard discarded tree-only flows.** A source reached by
+  object destructuring (`const {search} = location`) named no regex token, so
+  `analyze_dom_flows` returned `[]` and dropped the flow the tree engine had
+  already found. Fixed. (`static_dom.py`.)
+* **New vulnerable raw-text vectors** `</xmp>…`, `</noscript>…` are generated
+  and confirmed (`reflect_xmp`, `reflect_noscript_vuln` — both CONFIRMED).
+* **DOM sources/sinks widened** to `location.pathname`, `document.cookie`,
+  `DOMParser.parseFromString`, `Range.createContextualFragment`,
+  `Element.setHTMLUnsafe`. (`js_scope.py`, `static_dom.py`,
+  `tests/test_dom_new_sources_sinks.py`.)
+* **External bundles are mined for read-side surface.** An SPA's GET endpoint
+  (`fetch('/api?term=')`) and client-read parameter
+  (`URLSearchParams(...).get('view')`) live only in the fetched bundle; the
+  discovery pass now mines it, not just inline HTML.
+  (`discovery/targets.py`, `tests/test_discovery_bundle_read_sinks.py`.)
+
+**Open / not yet done.** postMessage/`message`-event sources (static + browser
+seeding), GraphQL argument typing beyond `String`, a token-bucket HTTP throttle
+(current global-lock throttle serializes requests at the rate limit), robots/
+sitemap seeding, and a larger `--aggressive` parameter wordlist are identified
+and scoped but not implemented in this pass.
