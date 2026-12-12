@@ -1450,6 +1450,43 @@ async def discover_targets(
         # endpoint in its markup, so the call in the bundle is the only evidence
         # of what it stores — and the bundle has to be fetched to read it.
         bundle = "\n".join(await fetch_page_scripts(client, body, page_url))
+
+        # Read-side surface living in the *external* bundle, not the inline
+        # seed: an SPA ships almost nothing in its markup, so a GET endpoint it
+        # calls (``fetch('/api/items?term='…)``) and a URL parameter it reads
+        # client-side (``new URLSearchParams(location.search).get('view')``)
+        # exist only in the fetched script. The seed pass mined the inline HTML
+        # for both; without mining the bundle too, that whole surface is
+        # invisible — which is exactly how a real SPA hides its parameters.
+        if bundle.strip():
+            for cname in _detect_client_query_params(bundle):
+                add(
+                    ScanTarget(
+                        url=page_url.split("#")[0],
+                        method="GET",
+                        params=[cname],
+                        source="client_query",
+                    )
+                )
+            for ep in discover_js_endpoints(bundle, page_url)[:6]:
+                if not _same_scope(ep, seed_url):
+                    continue
+                ep_params = extract_params_from_url(ep)
+                if ep_params:
+                    # A GET endpoint whose query the bundle spells out: scan
+                    # those parameters directly.
+                    add(ScanTarget(url=ep, method="GET", params=ep_params, source="api_get"))
+                elif await _offer_api_body(client, ep):
+                    add(
+                        ScanTarget(
+                            url=ep,
+                            method="POST",
+                            params=list(API_BODY_FIELDS[:6]),
+                            data={f: "test" for f in API_BODY_FIELDS[:6]},
+                            source="api_json",
+                        )
+                    )
+
         writes = detect_js_endpoints(bundle, page_url)
         # One target per (endpoint, field): the stored pass tests a single
         # field per target, so folding the candidates into one params list
