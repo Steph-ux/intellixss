@@ -3,7 +3,7 @@
 When a finding's own page carries an enforced strict CSP, no inline payload the
 scanner injects can execute, so the browser confirmation can only time out to
 "no execution". The pre-gate must skip the navigation entirely (the real-world
-time win) and flag the finding for reclassification — while leaving a page with
+time win) and flag the finding for reclassification - while leaving a page with
 ``'unsafe-inline'`` to be confirmed normally.
 """
 
@@ -65,7 +65,7 @@ def test_report_only_still_confirms():
     )
     f = _finding()
     asyncio.run(s._confirm_with_browser(f, ContextAnalysis(context=InjectionContext.HTML_TEXT)))
-    assert s.browser.calls >= 1, "a Report-Only policy enforces nothing — confirm normally"
+    assert s.browser.calls >= 1, "a Report-Only policy enforces nothing - confirm normally"
     assert id(f) not in s._csp_gated_ids
 
 
@@ -78,5 +78,5 @@ def test_unsafe_inline_still_confirms():
     )
     f = _finding()
     asyncio.run(s._confirm_with_browser(f, ContextAnalysis(context=InjectionContext.HTML_TEXT)))
-    assert s.browser.calls >= 1, "a policy with 'unsafe-inline' does not block — confirm normally"
+    assert s.browser.calls >= 1, "a policy with 'unsafe-inline' does not block - confirm normally"
     assert id(f) not in s._csp_gated_ids

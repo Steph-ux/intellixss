@@ -7,7 +7,7 @@ module rather than another branch inside the plugins:
 
 * It only ever deletes a URL that a plugin registered with an *identifier the
   target itself returned*. Nothing is guessed from a pattern such as
-  ``/rest/products/1/reviews`` — a DELETE there removes reviews the scanner did
+  ``/rest/products/1/reviews`` - a DELETE there removes reviews the scanner did
   not write.
 * It never runs unless the scan was already allowed to write. A read-only scan
   wrote nothing, so it has nothing to remove and sends no DELETE at all.

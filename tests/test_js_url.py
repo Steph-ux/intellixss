@@ -3,7 +3,7 @@
 A lab takes ``postId``, rejects anything that is not an id, and builds
 ``<a href="javascript:fetch('/analytics', {body:'…postId…'})">``. No canary ever
 survives the validator, so reflection-based detection declares the parameter
-dead — yet the accepted value lands inside a script that the browser evaluates
+dead - yet the accepted value lands inside a script that the browser evaluates
 on click. These tests pin the two things that make it detectable and usable:
 the context is recognised as JS (not as a URL attribute), and the breakout is
 built for the quote that is actually open.

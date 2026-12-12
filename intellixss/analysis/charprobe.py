@@ -42,7 +42,7 @@ def reflect_offset(
     The two requests differ only in the injected value, so the document around
     the two reflections is structurally identical. Counting reflections from
     the start identifies which probe echo corresponds to the canary echo we
-    chose to attack — rather than assuming it is the first one.
+    chose to attack - rather than assuming it is the first one.
 
     Returns ``None`` when the reflection counts disagree, which means the value
     itself changed the parse tree (parsed-in-markup) and no safe mapping exists.
@@ -61,8 +61,8 @@ def analyze_char_probe_at(
 ) -> CharProbeResult:
     """Measure survival at one specific reflection, not the first one found.
 
-    A parameter echoed twice — say once in a heading and once inside an
-    attribute — is filtered differently at each point. ``analyze_char_probe``
+    A parameter echoed twice - say once in a heading and once inside an
+    attribute - is filtered differently at each point. ``analyze_char_probe``
     reads the first echo and therefore reports the heading's escaping for an
     injection point that lives in the attribute. ``anchor`` is the offset of
     the reflection we actually intend to attack; only the probe sandwich

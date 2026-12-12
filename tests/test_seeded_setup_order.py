@@ -3,7 +3,7 @@
 The mechanism in ``BrowserConfirmer`` protects a slot only if the queue is
 declared *before* the probes start spending. In the scan loop the probes run
 inside ``_scan_target`` on discovered parameters, while ``_scan_source_dom``
-runs only after the whole reflected pass has finished — so on the Juice Shop
+runs only after the whole reflected pass has finished - so on the Juice Shop
 account page the eight route guesses were spent first and the seeded
 ``localStorage`` flow arrived with nothing left.
 

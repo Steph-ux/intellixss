@@ -44,12 +44,12 @@ def _dalfox(base: str, binpath: str, timeout: int):
     """Give Dalfox both stored shots and report a completed result.
 
     Its dedicated ``sxss`` mode does not complete against this board (it is
-    allowed to time out). Its normal ``url`` mode *does* complete — it posts to
-    the write endpoint and checks the response — so it is the measured path: a
+    allowed to time out). Its normal ``url`` mode *does* complete - it posts to
+    the write endpoint and checks the response - so it is the measured path: a
     completed run that finds nothing is a real miss, not a timeout. Both the
     write endpoint and the render page are tried.
     """
-    # 1) sxss (dedicated stored) — best-effort; it tends to hang here.
+    # 1) sxss (dedicated stored) - best-effort; it tends to hang here.
     try:
         out = subprocess.run(
             [binpath, "sxss", base + "/comment", "-d", "comment=DALFOXSS",
@@ -66,7 +66,7 @@ def _dalfox(base: str, binpath: str, timeout: int):
     except Exception as e:  # noqa: BLE001
         print("  dalfox sxss:", e, file=sys.stderr)
 
-    # 2) url mode — completes; a 0-poc result here is a measured miss.
+    # 2) url mode - completes; a 0-poc result here is a measured miss.
     for ep, data, method in (("/comment", "comment=FUZZ", "POST"), ("/posts", None, "GET"), ("/", None, "GET")):
         cmd = [binpath, "url", base + ep, "--format", "json", "--no-color",
                "--no-spinner", "--skip-bav", "--timeout", "10"]
@@ -80,7 +80,7 @@ def _dalfox(base: str, binpath: str, timeout: int):
                 return True, any(p.get("type") == "V" for p in real)
         except Exception as e:  # noqa: BLE001
             print(f"  dalfox url {ep}:", e, file=sys.stderr)
-    return False, False  # completed (url mode) with no detection — a measured miss
+    return False, False  # completed (url mode) with no detection - a measured miss
 
 
 def _xsstrike(base: str, xdir: str, timeout: int):

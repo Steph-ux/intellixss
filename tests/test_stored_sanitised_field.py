@@ -7,8 +7,8 @@ write: a value whose only distinguishing feature is a tag, read back once. A
 page that returns the text and drops the tag has answered the question; a page
 that keeps it is a sink the payloads are built for.
 
-The check may only ever remove a claim, and a check that could not be made — no
-page to read, a handler that refused the probe — leaves the finding as it was.
+The check may only ever remove a claim, and a check that could not be made - no
+page to read, a handler that refused the probe - leaves the finding as it was.
 """
 
 import asyncio

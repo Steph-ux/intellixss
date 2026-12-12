@@ -93,7 +93,7 @@ def test_under_csp_markup_is_the_route_to_the_event_object():
     """CSP mode deletes ``Function``, so the only live escape needs markup.
 
     ``$event.path`` is a reference, not a call: no ``ensureSafeFunction`` check
-    applies to it, and ``orderBy`` then invokes the *filter* — which the sandbox
+    applies to it, and ``orderBy`` then invokes the *filter* - which the sandbox
     never inspects. A scope-assigned string can only ever be an expression, so
     this family is reachable only when the injected value becomes template
     markup.
@@ -132,7 +132,7 @@ def test_the_charat_family_uses_a_legal_lvalue():
 
     The published ``[1]|orderBy:…=1`` spelling is rejected with ``$parse:lval``
     on a build that compiles the array literal first, so the lvalue here has to
-    be ``toString`` — an identifier the parser already knows.
+    be ``toString`` - an identifier the parser already knows.
     """
     for payload, _family in charat_payloads():
         if "=1" not in payload:

@@ -40,7 +40,7 @@ def test_different_params_kept():
 
 
 def test_root_empty_path_and_slash_are_one():
-    """``host?s=`` and ``host/?s=`` are the same endpoint — one finding.
+    """``host?s=`` and ``host/?s=`` are the same endpoint - one finding.
 
     Observed against a live site: a DOM finding on ``s`` was reported twice,
     once with an empty path and once with ``/``. ``urlparse`` gives ``""`` and

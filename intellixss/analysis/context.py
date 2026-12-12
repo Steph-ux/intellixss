@@ -1,4 +1,4 @@
-"""Injection context detection — HTML5-aware state machine (pure).
+"""Injection context detection - HTML5-aware state machine (pure).
 
 The previous implementation guessed the context from ``rfind("<")`` and quote
 counting in a character window. That breaks on:
@@ -12,7 +12,7 @@ counting in a character window. That breaks on:
 This module walks the document once, in HTML parsing order, carrying an
 explicit state (data / tag-open / attribute / raw-text / comment / script-js)
 and *stops* on the marker. The state at the stop point is the injection
-context — no heuristics over a truncated window.
+context - no heuristics over a truncated window.
 
 Public API
 ----------
@@ -35,6 +35,23 @@ from intellixss.models import InjectionContext
 _WS = " \t\n\r\f"
 # Raw text elements: content is not parsed as markup until the close tag.
 _RAW_TEXT = {"script", "style", "textarea", "title", "xmp", "iframe", "noembed", "noframes"}
+# With scripting enabled - which is the case in every browser IntelliXSS
+# confirms in - ``<noscript>`` content is raw text too, so markup placed in it
+# is inert until the element is closed. The static walker treats it the same.
+_RAW_TEXT = _RAW_TEXT | {"noscript"}
+
+# Raw-text element name -> injection context. ``style`` and ``script`` are
+# handled apart (CSS and JS); every other raw-text element breaks out the same
+# way textarea does, but with its own closing token.
+_RAW_CONTEXT = {
+    "textarea": InjectionContext.TEXTAREA,
+    "title": InjectionContext.TITLE,
+    "xmp": InjectionContext.RAWTEXT_XMP,
+    "iframe": InjectionContext.RAWTEXT_IFRAME,
+    "noembed": InjectionContext.RAWTEXT_NOEMBED,
+    "noframes": InjectionContext.RAWTEXT_NOFRAMES,
+    "noscript": InjectionContext.NOSCRIPT,
+}
 
 # Attributes whose value is a URL → javascript:/data: are live vectors.
 _URL_ATTRS = {
@@ -60,7 +77,7 @@ class ContextHit:
     tag_name: str = ""
     attr_name: str = ""
     quote_char: str = ""  # '"', "'" or "" (unquoted/not applicable)
-    # JS state (script / event handler) — used to build breakouts
+    # JS state (script / event handler) - used to build breakouts
     js_string_quote: str = ""  # the quote that opened the current string
     js_before: str = ""  # up to 120 chars of JS source before the marker
     js_is_regex: bool = False
@@ -353,7 +370,7 @@ def _walk(
                     if ch == "/":
                         js_in_regex = False
                     elif ch == "\n":
-                        # Unterminated regex — treat as division, not a literal
+                        # Unterminated regex - treat as division, not a literal
                         js_in_regex = False
                     push_js(ch)
                     i += 1
@@ -613,7 +630,7 @@ def _walk(
                 nxt = html[i + 1] if i + 1 < n else ""
                 # The attribute's own delimiter ends the attribute even though the
                 # JS sub-state would read it as a string character. Without this,
-                # ``onclick="…track('x');"`` never closes — the handler's closing
+                # ``onclick="…track('x');"`` never closes - the handler's closing
                 # quote is consumed as a JS quote and every later position (a
                 # comment body in a ``<p>``, the footer) is classified as still
                 # being inside that handler.
@@ -658,7 +675,7 @@ def _walk(
                 # or an unquoted one. Returning to _BEFORE_ATTR here made the
                 # parser swallow the following element's attributes, so a later
                 # canary was attributed to the enclosing <form> instead of its
-                # own <input> — which misreported its context as unquoted.
+                # own <input> - which misreported its context as unquoted.
                 if _enter_tag_body(tag_name):
                     state = _RAW
                     raw_name = tag_name.lower()
@@ -686,7 +703,7 @@ def _walk(
             i += 1
             continue
 
-        # Unknown state — bail out safely
+        # Unknown state - bail out safely
         i += 1
 
     # ------------------------------------------------------------------
@@ -700,12 +717,10 @@ def _walk(
         return InjectionContext.HTML_COMMENT, tag_l, attr_l, quote, js_quote, tail
 
     if state == _RAW:
-        if raw_name in ("textarea",):
-            return InjectionContext.TEXTAREA, tag_l, attr_l, quote, js_quote, tail
-        if raw_name == "title":
-            return InjectionContext.TITLE, tag_l, attr_l, quote, js_quote, tail
         if raw_name == "style":
             return InjectionContext.CSS_VALUE, tag_l, attr_l, quote, js_quote, tail
+        if raw_name in _RAW_CONTEXT:
+            return _RAW_CONTEXT[raw_name], tag_l, attr_l, quote, js_quote, tail
         # script → JS context
         return (
             _js_context_from(js_quote, "".join(js_text[-400:])),
@@ -718,7 +733,7 @@ def _walk(
 
     if state in (_ATTR_VALUE_DQ, _ATTR_VALUE_SQ, _ATTR_VALUE_UNQ):
         if attr_l in _URL_ATTRS:
-            # A ``javascript:`` URL is not a URL whose text matters — the browser
+            # A ``javascript:`` URL is not a URL whose text matters - the browser
             # decodes it and evaluates it as code. A value spliced into
             # ``javascript:fetch('/x', {body:'…VALUE…'})`` therefore sits inside
             # a JS string literal, and only a JS breakout reaches the interpreter.
@@ -750,7 +765,7 @@ def _walk(
                 js_quote,
                 tail,
             )
-        # Reflection between attributes — can inject a new attribute.
+        # Reflection between attributes - can inject a new attribute.
         return InjectionContext.HTML_ATTR_UNQUOTED, tag_l, attr_l, quote, js_quote, tail
 
     # Data state

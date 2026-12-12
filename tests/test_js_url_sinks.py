@@ -102,7 +102,7 @@ def test_location_assign_navigates_the_page():
 
     The page navigated to a ``javascript:`` URL runs code in this origin, which
     is the same consequence as the assignment and has to be reported the same
-    way — a reader of the evidence expects the one sink name.
+    way - a reader of the evidence expects the one sink name.
     """
     for receiver in ("location", "document.location", "window.location"):
         src = f"function go() {{ {receiver}.assign(location.search); }}"

@@ -41,8 +41,8 @@ STORED_TEMPLATES = [
 # the scan as a whole must never hang on a single page.
 _STORE_PROBE_SECONDS = 45.0
 
-# Wall clock for a whole stored stage. A stored pass is a side quest — the
-# reflected scan is what the user ordered — so a page that makes it overrun is
+# Wall clock for a whole stored stage. A stored pass is a side quest - the
+# reflected scan is what the user ordered - so a page that makes it overrun is
 # reported and skipped rather than allowed to consume the scan.
 _STORE_STAGE_SECONDS = 120.0
 
@@ -52,10 +52,10 @@ async def _bounded(coro, seconds: float, log, label: str) -> List[XSSFinding]:
     try:
         return await asyncio.wait_for(coro, timeout=seconds)
     except asyncio.TimeoutError:
-        log(f"{label}: stage exceeded {seconds:.0f}s — skipped", "warn")
+        log(f"{label}: stage exceeded {seconds:.0f}s - skipped", "warn")
         return []
     except Exception as e:  # a plugin failure must not take the scan down
-        log(f"{label}: stage failed — {e}", "warn")
+        log(f"{label}: stage failed - {e}", "warn")
         return []
 
 
@@ -64,7 +64,7 @@ def _first_occurrence_sanitizer(js: str) -> bool:
 
     ``html.replace('<', '&lt;').replace('>', '&gt;')`` is a common sanitising
     idiom that is only correct for a single occurrence: everything after the
-    first pair is still markup. Recognising it is not a guess about the app —
+    first pair is still markup. Recognising it is not a guess about the app -
     the statement is in the page, and a payload that leads with a harmless
     ``<>`` spends both replacements and leaves the rest live.
     """
@@ -118,7 +118,7 @@ def _build_payloads(
     """Payloads for a stored field, ordered for the sink that renders it.
 
     A form field is not a sink. The value is rendered wherever the page puts
-    it — headline, comment body, but very often a link: a "website" field is
+    it - headline, comment body, but very often a link: a "website" field is
     echoed into ``<a href="…">``. There the angle-bracket templates are inert
     and a URL scheme is what executes, so the bank follows the rendering
     context rather than the field's presumed nature.
@@ -158,7 +158,7 @@ def _js_breakouts(a: str, marker: str) -> List[str]:
     apostrophe:
 
     * the page backslash-escapes it, so the entity spelling arrives after the
-      escaper has run and is decoded back into a bare quote by the parser —
+      escaper has run and is decoded back into a bare quote by the parser -
       measured, with ``&apos;`` surviving where ``&#39;`` is dropped;
     * the page does not escape it at all, and the raw quote already closes the
       literal.
@@ -311,7 +311,7 @@ async def scan_server_stored(
     Classic stored XSS:
 
       1. inject a canary into the form field (POST/GET)
-      2. re-fetch render URL(s) — does it persist?
+      2. re-fetch render URL(s) - does it persist?
       3. inject payloads and check for executable reflection + browser confirm
 
     *record*, when given, is the caller's live body: it is read for the fields
@@ -383,7 +383,7 @@ async def scan_server_stored(
             json_body=json_body,
         )
 
-    # 1) Canary — does storage persist?
+    # 1) Canary - does storage persist?
     canary = f"ixc{uid}"
     data[field] = canary
     try:
@@ -444,7 +444,7 @@ async def _stored_run(
     if st == 0:
         return findings
     if st >= 400 and (method.upper() == "POST" or json_body):
-        log(f"stored: {method.upper()} {st} on {form_url[:60]} — skipping", "debug")
+        log(f"stored: {method.upper()} {st} on {form_url[:60]} - skipping", "debug")
         return findings
     if on_write is not None:
         # The canary write is what creates the record, so its response is the
@@ -501,7 +501,7 @@ async def _stored_run(
             # storage, so it is skipped rather than counted as a failed render.
             continue
         if canary in body_r:
-            # The page shows the value — but a listing that renders what was
+            # The page shows the value - but a listing that renders what was
             # *just written* looks the same until it is read again. A record
             # survives a read that writes nothing; an echo does not. Asking
             # that once, here, is what keeps the payloads below from being
@@ -510,7 +510,7 @@ async def _stored_run(
             if _renders_records(_again_st, again_body) and canary not in again_body:
                 log(
                     f"stored: {candidate[:60]} showed the canary once and "
-                    f"then dropped it — not a record",
+                    f"then dropped it - not a record",
                     "debug",
                 )
                 continue
@@ -522,7 +522,7 @@ async def _stored_run(
             # The endpoint can be the JSON the page fetches rather than the
             # page itself. A browser cannot execute JSON, so confirmation has to
             # open the document that consumes it. A candidate that *is* that
-            # document is already the page to open — replacing it with the form
+            # document is already the page to open - replacing it with the form
             # page would send the browser to the handler URL instead.
             render_page = (
                 candidate
@@ -541,7 +541,7 @@ async def _stored_run(
     if st in _REFUSAL_STATUSES:
         log(
             f"stored: handler refused the canary with {st} for "
-            f"field={field} — nothing to write",
+            f"field={field} - nothing to write",
             "debug",
         )
         return findings
@@ -562,7 +562,7 @@ async def _stored_run(
             return findings
         log(
             f"stored: canary accepted by {form_url[:60]} but never rendered "
-            f"for field={field} — nothing to write",
+            f"for field={field} - nothing to write",
             "debug",
         )
         return findings
@@ -585,7 +585,7 @@ async def _stored_run(
         if probe_hit.encoded:
             log(
                 f"stored: canary echoed but escaped field={field} "
-                f"({probe_hit.context.value}) — not a live sink",
+                f"({probe_hit.context.value}) - not a live sink",
                 "debug",
             )
             return findings
@@ -593,7 +593,7 @@ async def _stored_run(
         # The same stored value is often rendered in more than one place: a
         # "website" field reaches both the author link's ``href`` and the
         # ``track('…')`` call in its ``onclick``. The first occurrence is only
-        # one of them, and a payload built for the wrong one is inert — a
+        # one of them, and a payload built for the wrong one is inert - a
         # ``javascript:`` URL in an ``href`` proves nothing about the handler.
         # Every distinct context the canary lands in gets its own payload family.
         sinks = _sink_contexts(analyzed, canary, sink)
@@ -621,8 +621,8 @@ async def _stored_run(
         log(f"stored: markup stripped before the page field={field}", "debug")
 
     marker = make_marker(uid)
-    # The record is reported by a value that carries nothing executable — the
-    # page's own proof token — so what it shows about storage does not depend on
+    # The record is reported by a value that carries nothing executable - the
+    # page's own proof token - so what it shows about storage does not depend on
     # a payload the page may have transcribed.
     record_marker = f"ixr{uid}"
     page_js = "\n".join(page_scripts) or page_body_for_endpoints or body or ""
@@ -667,7 +667,7 @@ async def _stored_run(
             scanned = _json_value_context(body_r, marker) or body_r
             hit = analyze_marker(scanned, marker)
             ctx_kind = hit.context
-            # A stored value is not spliced *into* an existing attribute — it is
+            # A stored value is not spliced *into* an existing attribute - it is
             # placed where the page chooses to put the record. If the page then
             # rebuilds markup from it, the value arrives whole, so an element the
             # payload opens is still a real element. Reading the classified
@@ -680,14 +680,14 @@ async def _stored_run(
             # A value inside a quoted attribute is its own text: no payload in
             # it opens an element, whatever the echo predicate makes of the
             # ``onerror`` the payload carries. A page that strips markup before
-            # it renders stores the record and executes nothing in it either —
+            # it renders stores the record and executes nothing in it either -
             # the value is worth reporting, the script in it is not.
             finding: Optional[XSSFinding] = None
             refuted = not executable or ctx_kind in _TEXT_ONLY_CONTEXTS
             # Proof that the endpoint owns this record is one write and one
             # read of a value that executes nothing, made once and only for a
             # payload that would otherwise be credited. A page that strips
-            # markup never gets that far — its record is what it is — and a
+            # markup never gets that far - its record is what it is - and a
             # payload the page re-serialises without executing is refused by its
             # own judgement rather than by a route nobody asked about.
             if not refuted and not stored_proof:
@@ -701,7 +701,7 @@ async def _stored_run(
                     json_body=json_body,
                 )
                 if not stored_proof and field in _form_field_names(form_html):
-                    # The handler does not own this record — it answers a
+                    # The handler does not own this record - it answers a
                     # submission but keeps nothing, and the page shows the
                     # value from the query that was just sent. That is a
                     # statement about fields the form actually submits. A
@@ -796,7 +796,7 @@ async def _stored_run(
             ):
                 # A record written to a handler endpoint is rendered the next
                 # time the *article* is opened, not on the response that stored
-                # it — the confirmation URL usually says "submitted" and carries
+                # it - the confirmation URL usually says "submitted" and carries
                 # no record at all. Navigating to the render page asks for the
                 # stored payload the way a victim would.
                 #
@@ -885,8 +885,8 @@ def _strip_query(url: str) -> str:
 
 # Parameters that name the record's own page rather than drive the document:
 # the article a form posts to, the product whose reviews it lists. Dropping
-# them reads the same page for a different record — a listing, an index, an
-# error — which is what separates a page that echoes its query from one that
+# them reads the same page for a different record - a listing, an index, an
+# error - which is what separates a page that echoes its query from one that
 # renders a record.
 _RECORD_PARAMETER_RE = re.compile(
     r"^(?:post|product|item|article|thread|topic|record|entry|message|note)"
@@ -954,7 +954,7 @@ async def _prove_persistence(
     field is checked as a URL, and a bare ``ixproof…`` is refused as one, so a
     field that stores every payload would be refused here and dropped with
     them. The rule is the caller's: a value with no scheme of its own is what a
-    URL field rejects, so it is carried by one — and the record is looked for by
+    URL field rejects, so it is carried by one - and the record is looked for by
     the canary's own text, which survives that prefix.
     """
     uid = hashlib.md5(f"proof{field}{time.time()}".encode()).hexdigest()[:8]
@@ -989,7 +989,7 @@ async def _prove_persistence(
         # query string of the next read, before any record exists. Reading the
         # document without the parameter the record belongs to is what tells
         # the two apart. A page that answers that read *and* still carries the
-        # value is showing its record — that is proof, whatever else is true.
+        # value is showing its record - that is proof, whatever else is true.
         # A page that answers it with nothing is not the record's page, so the
         # two identical reads above are the evidence. A read that the site
         # refuses, or a document whose only parameter is the record id, cannot
@@ -1071,7 +1071,7 @@ async def _markup_reaches_the_page(
     probe then makes a sink look live when nothing in it can run.
 
     The probe is one write, read once. ``True`` keeps the claim: a tag was found
-    in the page. ``False`` is the measured answer — the page returned no tag at
+    in the page. ``False`` is the measured answer - the page returned no tag at
     all, or returned this value as text. A read that failed, or a page that
     answers its read with no stored value, says nothing and keeps the claim too.
 
@@ -1102,7 +1102,7 @@ async def _markup_reaches_the_page(
             # read as a stripped field.
             log(
                 f"stored: markup probe field={field} status={status} "
-                f"value_on_page=False — nothing to judge",
+                f"value_on_page=False - nothing to judge",
                 "debug",
             )
             return True
@@ -1192,8 +1192,8 @@ def _word_near(page: str, marker: str, written: str = "") -> str:
 def _judged(page: str, marker: str) -> bool:
     """Whether *page* carries the value at all.
 
-    A page that answers its read with no stored value — a login redirect, an
-    empty listing — says nothing about what the page does with markup. Only a
+    A page that answers its read with no stored value - a login redirect, an
+    empty listing - says nothing about what the page does with markup. Only a
     page that shows the value can be read for a tag, so the caller keeps its
     default claim when this is ``False``. The page may show it with the probe's
     word and a marker the application rewrote, so the word counts too.
@@ -1217,7 +1217,7 @@ def _an_element_survives(page: str, marker: str, record_text: str = "") -> bool:
       by shape: an application that escapes the value on the way out leaves
       something of it behind, and refusing to recognise that made a page which
       keeps whole markup answer as if it had stripped it.
-    - The record in an attribute the browser reads as markup — ``srcdoc``,
+    - The record in an attribute the browser reads as markup - ``srcdoc``,
       ``style``. No element is created at parse time, but the value is parsed
       as markup when the element is used.
 
@@ -1287,7 +1287,7 @@ def _stored_render_url(render_urls: List[str], render_page: str) -> str:
     """The article URL that shows the stored record, for the browser to open.
 
     ``render_urls`` is ranked by the order the record was found in, which is
-    often a JSON sibling the page fetches — a browser cannot execute that. The
+    often a JSON sibling the page fetches - a browser cannot execute that. The
     document that consumes it (``render_page``) is the one a victim opens, so
     it is preferred and only falls back to the first URL that is a document.
     """
@@ -1340,7 +1340,7 @@ async def scan_client_stored(
     log = log or (lambda *a, **k: None)
     findings: List[XSSFinding] = []
     if not browser or not getattr(browser, "available", False):
-        log("stored-client: browser required — skip", "warn")
+        log("stored-client: browser required - skip", "warn")
         return findings
 
     uid = hashlib.md5(f"{page_url}{time.time()}".encode()).hexdigest()[:8]
@@ -1425,9 +1425,9 @@ async def scan_stored_auto(
     # skipped instead of stalling the scan that is waiting on it.
     #
     # A stage that finds something does not end the pass. The page and the
-    # bundle describe different sinks — a SPA renders the complaint form the
+    # bundle describe different sinks - a SPA renders the complaint form the
     # browser can drive, while the review API behind it is only named in the
-    # bundle — and stopping at the first hit reported one sink on a site that
+    # bundle - and stopping at the first hit reported one sink on a site that
     # stores in three. Every stage runs, and duplicates are collapsed by the
     # endpoint, parameter and context they were found on.
     render_url = ""
@@ -1454,8 +1454,8 @@ async def scan_stored_auto(
         )
 
     # 2) Server-side from discovered write targets. A record is stored by
-    #    whatever verb its API chose — a review is a ``PUT`` to a product
-    #    resource, not a form post — so the method travels with the target
+    #    whatever verb its API chose - a review is a ``PUT`` to a product
+    #    resource, not a form post - so the method travels with the target
     #    instead of being assumed.
     for t in targets or []:
         method = str(getattr(t, "method", "GET")).upper()
@@ -1567,7 +1567,7 @@ def _opens_a_complete_element(payload: str) -> bool:
 
 
 # The lab `stored/lab-html-context-nothing-encoded` takes arbitrary markup in its
-# comment form and renders it unencoded — the easiest stored XSS in the set —
+# comment form and renders it unencoded - the easiest stored XSS in the set -
 # and the scanner reported it CLEAN with no finding at all. The write target is
 # picked from the form's fields and the other three went out empty; a handler
 # that stores a comment with no author drops the comment, so the canary never
@@ -1658,8 +1658,8 @@ def _json_value_context(body: str, canary: str) -> Optional[str]:
     """Return the JSON string value holding *canary*, unescaped, if any.
 
     A stored record served as JSON reaches the DOM as a *string* the page
-    concatenates into markup, so the string's own content — not the document
-    that carries it — is what decides whether the markup is live or printed.
+    concatenates into markup, so the string's own content - not the document
+    that carries it - is what decides whether the markup is live or printed.
     Parsing beats slicing here: the transport escapes quotes and backslashes,
     and the page decodes them again before the value reaches the sink.
     """
@@ -1710,7 +1710,7 @@ def _with_the_page_query(path: str, query: str, page_url: str) -> str:
     to, so ``loadComments('/post/comment')`` needs ``?postId=9``. A paginated or
     parameterised endpoint (``/rest/products/search?q=app``,
     ``/post/comment?postId=3``) already says what it wants, and appending the
-    page's query to it asks for a different resource — the server answers 400
+    page's query to it asks for a different resource - the server answers 400
     and the record looks like it was never stored.
     """
     target = urljoin(page_url, path)
@@ -1731,9 +1731,9 @@ async def _render_endpoints(
     A comment thread is loaded by script, not by the HTML: the document is a
     shell and the server hands the records back as JSON from ``/post/comment``.
     Re-fetching the document alone then looks like "the canary did not persist"
-    on a page that persisted it perfectly. Both forms are read — a literal
+    on a page that persisted it perfectly. Both forms are read - a literal
     ``loadComments('/post/comment')`` call and the ``xhr.open('GET', path +
-    location.search)`` the callee performs — and each is combined with the query
+    location.search)`` the callee performs - and each is combined with the query
     the page actually carries so the JSON comes back for the right record.
 
     *sources_out*, when given, receives the page body plus every external script
@@ -1761,7 +1761,7 @@ async def _render_endpoints(
 
     for text in sources:
         # ``loadComments('/post/comment')``: a call whose argument is a literal
-        # path — the callee is what builds the request.
+        # path - the callee is what builds the request.
         for m in re.finditer(r"""\(\s*['"](/[^'"]*)['"]\s*\)""", text):
             endpoints.append(_with_the_page_query(m.group(1), query, page_url))
         # ``xhr.open('GET', '/api/…' + …)``: a URL literal inside the request.
@@ -1810,7 +1810,7 @@ async def scan_store_roundtrip(browser, page_url: str, *, log=None) -> List[XSSF
     """Stored XSS through a client-side store (localStorage → innerHTML).
 
     The user content is persisted by the page's own store, so the payload is
-    a plain HTML fragment — no attribute breakout is needed.
+    a plain HTML fragment - no attribute breakout is needed.
     """
     log = log or (lambda *a, **k: None)
     findings: List[XSSFinding] = []

@@ -68,7 +68,7 @@ def test_taint_cost_does_not_scale_with_the_number_of_declarations():
     """The assignment rule indexes statements once and tests by substring.
 
     The earlier form recompiled a word-boundary pattern per (name, statement)
-    pair — 53 million compiles on Juice Shop's 1.3 MB bundle, 355 s for one
+    pair - 53 million compiles on Juice Shop's 1.3 MB bundle, 355 s for one
     call. A bundle with thousands of unrelated declarations still resolves
     the chain in constant time per name.
     """

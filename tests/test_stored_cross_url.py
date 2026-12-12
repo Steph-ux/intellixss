@@ -1,6 +1,6 @@
 """Stored XSS that surfaces on a different page from the one that takes it.
 
-A comment posted to /comment appears on /posts — the real shape of stored XSS,
+A comment posted to /comment appears on /posts - the real shape of stored XSS,
 where the write endpoint and the render page differ (Post/Redirect/Get, the
 payload never echoed in the POST response). The stored pass must look for its
 marker on the pages the site links to, not only on the form's own page. This is

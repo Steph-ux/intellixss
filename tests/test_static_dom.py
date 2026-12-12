@@ -69,7 +69,7 @@ def test_level6_script_src_flow_is_detected():
 
 def test_level6_payload_is_a_script_url_not_markup():
     """A gadget loader takes a script URL: the fragment is URI-decoded by the
-    browser, so ``</script>`` can never break out — the payload must be code
+    browser, so ``</script>`` can never break out - the payload must be code
     the loader can fetch, and a data: URI keeps it self-contained."""
     finding = fragment_dom_finding("https://lab/level6/frame", LEVEL6_SRC_HTML)
     assert finding is not None
@@ -91,7 +91,7 @@ def test_no_finding_with_sink_but_no_source():
 
 def test_level4_entity_encoded_js_breakout_is_rejected():
     """The app emits ``&#39;``, the browser decodes it back to ``'``, and the
-    handler becomes ``startTimer('3');alert(1);//');`` — a syntax error, so the
+    handler becomes ``startTimer('3');alert(1);//');`` - a syntax error, so the
     line never runs. The oracle must not call that executable."""
     from intellixss.analysis.reflection import is_payload_effective
 

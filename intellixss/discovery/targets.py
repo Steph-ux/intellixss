@@ -1,4 +1,4 @@
-"""Target discovery: params, forms, fragments, JSON/API endpoints — path-scoped."""
+"""Target discovery: params, forms, fragments, JSON/API endpoints - path-scoped."""
 
 from __future__ import annotations
 
@@ -74,7 +74,7 @@ def _placeholder_for(inp) -> str:
         return "scan@example.com"
     # An implicit type is a name the author chose. A field named ``email`` with
     # no ``type`` attribute is still an address to the validator behind the
-    # handler, and it answers a 400 — with the error naming that field — before
+    # handler, and it answers a 400 - with the error naming that field - before
     # the record is looked at. The name is the only evidence available, so it
     # is used, and the declared type wins when there is one.
     if kind == "url" or "website" in name or "url" in name or "link" in name:
@@ -200,7 +200,7 @@ def _detect_client_query_params(html: str) -> List[str]:
     A link is not the only way a parameter reaches a page: ``storeId`` can be
     read straight out of ``URLSearchParams`` and never appear in any href, so a
     link-only crawl finds nothing to inject into while the page is reading a
-    parameter the user controls. Both accessors are covered — the
+    parameter the user controls. Both accessors are covered - the
     ``URLSearchParams`` object and the older ``location.search`` parsing idiom.
     """
     if not html:
@@ -267,7 +267,7 @@ def detect_client_route_params(js: str) -> List[Tuple[str, str]]:
       even when its route has to come from the writer.
 
     A key computed at runtime (``queryParams[k]``) names nothing and is not
-    returned — guessing it would spend the scan on a parameter the router may
+    returned - guessing it would spend the scan on a parameter the router may
     never read.
     """
     if not js:
@@ -395,7 +395,7 @@ def discover_js_endpoints(html: str, base_url: str) -> List[str]:
 
 
 # A method call on a client object: ``http.put(url, body)``, ``axios.post(…)``,
-# ``$.post(…)``. Only the writes are collected — a GET that carries a query
+# ``$.post(…)``. Only the writes are collected - a GET that carries a query
 # string is already found by the pattern list above, and a GET with a body is
 # the same request as the one its own URL spells out.
 #
@@ -513,7 +513,7 @@ def detect_js_endpoints(
 ) -> List[tuple]:
     """Writes a script makes: ``(method, url)`` or ``(method, url, field)``.
 
-    *field* is the first property of a literal body object — the name the
+    *field* is the first property of a literal body object - the name the
     handler reads the value from. It is absent when the body is an identifier:
     the bundle then built the object elsewhere and the name is not visible at
     the call site.
@@ -559,7 +559,7 @@ def detect_js_endpoints(
         if groups[0]:
             # http: (1) method, (2) quote, (3) path, or (4) field + (5) quote
             # + (6) path. The quote pair sits between method and path, so the
-            # path is one group past the quote — reading ``groups[2]`` here
+            # path is one group past the quote - reading ``groups[2]`` here
             # returned the backtick itself and every ``this.host+`/` `` call
             # collapsed to the site root.
             method = groups[0]
@@ -602,7 +602,7 @@ async def fetch_page_scripts(
 
     Sinks live in bundles, not in the document: a single-page application has
     an empty ``<body>`` and every endpoint it writes to is named in a bundle.
-    A third-party host is never fetched — its script cannot be the sink of a
+    A third-party host is never fetched - its script cannot be the sink of a
     parameter the page itself controls. *cache* is shared by every caller of
     one scan: several passes read the same bundles, and a 1.3 MB file is not
     worth downloading twice.
@@ -710,8 +710,8 @@ def _first_record_id(base_url: str, segments: List[str], seed_url: str):
 def _record_id_in(payload):
     """The first numeric ``id`` anywhere in a decoded JSON collection.
 
-    The envelope differs between routes — a bare array, ``{"data": [...]}``, or
-    a single object — so the search is structural rather than positional.
+    The envelope differs between routes - a bare array, ``{"data": [...]}``, or
+    a single object - so the search is structural rather than positional.
     """
     if isinstance(payload, list):
         for row in payload:
@@ -779,12 +779,12 @@ def _payload_keys_at(js: str, pos: int, window: int = 12000) -> List[str]:
     A write call is resolved in three steps, each one only run when the step
     before it named nothing:
 
-    1. The class that owns the call builds the object inline —
+    1. The class that owns the call builds the object inline -
        ``.patch({id: …, message: …})``, ``.create(id, {message: …})``.
     2. The class that owns the call builds it into a local or grows it field by
-       field — ``let i={message: …}; …create(id,i)`` or
+       field - ``let i={message: …}; …create(id,i)`` or
        ``this.complaint.message=…; …save(this.complaint)``.
-    3. The owning class is a service that only forwards its argument —
+    3. The owning class is a service that only forwards its argument -
        ``save(t){…post(url,t)}``. The record is then whatever the component
        beside it hands that method, and step 2 is retried on that component.
 
@@ -918,7 +918,7 @@ _OBJECT_PAIR = re.compile(
     r"""(?:^|[,{])\s*(?:['"]([A-Za-z_$][\w$-]*)['"]|([A-Za-z_$][\w$]*))\s*:\s*([^,}]+)"""
 )
 
-# ``let i={message:t.value,author:this.author}`` — a record built into a local
+# ``let i={message:t.value,author:this.author}`` - a record built into a local
 # and handed to the service afterwards. Group 1 is the bare name, group 2 the
 # object's body, group 3 the same assignment through ``this.x``.
 _LOCAL_OBJECT = re.compile(
@@ -926,7 +926,7 @@ _LOCAL_OBJECT = re.compile(
     r"""|(?:this\s*\.\s*([A-Za-z_$][\w$.]*))\s*=\s*\{([^{}]*)\}"""
 )
 
-# ``this.complaint.message = value`` — a record grown field by field. Minified
+# ``this.complaint.message = value`` - a record grown field by field. Minified
 # code chains several assignments through one comma expression
 # (``this.complaint={},this.complaint.UserId=t.id,this.complaint.message=…``),
 # so the value stops at the next top-level comma as well as at a semicolon.
@@ -987,7 +987,7 @@ def _is_user_text(value: str) -> bool:
 
     ``{message: t.value, author: this.author}`` builds a review: the message
     is what was typed, the author is the session's own name. Both are in the
-    record, but only the first is text the handler will render back — and a
+    record, but only the first is text the handler will render back - and a
     sink reported on ``author`` is a false positive nobody can reproduce.
     """
     return bool(_USER_TEXT.search(value or ""))
@@ -1234,7 +1234,7 @@ async def _crawl_pages(client, seed_url, seed_page_url, seed_body, config, add, 
 
     For every page reached: its forms (and each field offered as a GET on the
     page, the way the seed's are), any link that carries a query, and fragment
-    usage — all fed through *add*, which applies the same scope and dedupe rules
+    usage - all fed through *add*, which applies the same scope and dedupe rules
     as the seed pass. Bounded by ``max_crawl_depth`` and ``max_urls`` so a large
     site cannot run away with the scan.
     """
@@ -1316,8 +1316,8 @@ async def discover_targets(
     - User URL path is respected (level1 only scans under /level1).
     - Full xss-game level fan-out only when seed is the site root.
     """
-    # Keyed by what the scanner actually drives — method, path and parameter
-    # set — not by the literal query string. ``?q=hi`` and ``?q=`` reach the
+    # Keyed by what the scanner actually drives - method, path and parameter
+    # set - not by the literal query string. ``?q=hi`` and ``?q=`` reach the
     # same handler and every request rewrites the query anyway, so keeping both
     # scans the parameter twice and reports the same XSS under two markers.
     seen: Dict[str, ScanTarget] = {}
@@ -1448,8 +1448,45 @@ async def discover_targets(
 
         # Writes a script makes. A single-page application ships no form and no
         # endpoint in its markup, so the call in the bundle is the only evidence
-        # of what it stores — and the bundle has to be fetched to read it.
+        # of what it stores - and the bundle has to be fetched to read it.
         bundle = "\n".join(await fetch_page_scripts(client, body, page_url))
+
+        # Read-side surface living in the *external* bundle, not the inline
+        # seed: an SPA ships almost nothing in its markup, so a GET endpoint it
+        # calls (``fetch('/api/items?term='…)``) and a URL parameter it reads
+        # client-side (``new URLSearchParams(location.search).get('view')``)
+        # exist only in the fetched script. The seed pass mined the inline HTML
+        # for both; without mining the bundle too, that whole surface is
+        # invisible - which is exactly how a real SPA hides its parameters.
+        if bundle.strip():
+            for cname in _detect_client_query_params(bundle):
+                add(
+                    ScanTarget(
+                        url=page_url.split("#")[0],
+                        method="GET",
+                        params=[cname],
+                        source="client_query",
+                    )
+                )
+            for ep in discover_js_endpoints(bundle, page_url)[:6]:
+                if not _same_scope(ep, seed_url):
+                    continue
+                ep_params = extract_params_from_url(ep)
+                if ep_params:
+                    # A GET endpoint whose query the bundle spells out: scan
+                    # those parameters directly.
+                    add(ScanTarget(url=ep, method="GET", params=ep_params, source="api_get"))
+                elif await _offer_api_body(client, ep):
+                    add(
+                        ScanTarget(
+                            url=ep,
+                            method="POST",
+                            params=list(API_BODY_FIELDS[:6]),
+                            data={f: "test" for f in API_BODY_FIELDS[:6]},
+                            source="api_json",
+                        )
+                    )
+
         writes = detect_js_endpoints(bundle, page_url)
         # One target per (endpoint, field): the stored pass tests a single
         # field per target, so folding the candidates into one params list
@@ -1479,8 +1516,8 @@ async def discover_targets(
         # A client route is not a request. A hash-routed application keeps the
         # path and its query in the fragment, so neither the document nor a
         # crawl can name it: the server only ever receives ``/``. The bundle
-        # can — the router reads the key and the navigate call names the route
-        # — and that is the only path to a DOM XSS that fires without the
+        # can - the router reads the key and the navigate call names the route
+        # - and that is the only path to a DOM XSS that fires without the
         # server seeing the payload. Juice Shop's documented DOM XSS is exactly
         # this shape (``q`` → ``bypassSecurityTrustHtml`` → ``[innerHTML]``).
         hash_routed = bool(

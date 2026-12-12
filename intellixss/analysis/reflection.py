@@ -7,6 +7,19 @@ import re
 from typing import List, Optional, Tuple
 from urllib.parse import unquote
 
+# Injection-context value -> the raw-text element whose close token a payload
+# must emit to break out. The context carries a descriptive name; the breakout
+# oracle needs the bare element.
+_RAWTEXT_ELEMENT = {
+    "textarea": "textarea",
+    "title": "title",
+    "rawtext_xmp": "xmp",
+    "rawtext_iframe": "iframe",
+    "rawtext_noembed": "noembed",
+    "rawtext_noframes": "noframes",
+    "noscript": "noscript",
+}
+
 
 def find_reflection(response: str, needle: str, window: int = 80) -> Optional[str]:
     """Return a snippet around the first reflection of *needle* (raw or decoded forms)."""
@@ -60,7 +73,7 @@ def escapes_in_place(response: str, payload: str) -> bool:
     # A JavaScript-aware escaper may write a quote as ``\u0027`` rather than
     # ``\'``. The bytes differ, but the value the interpreter sees is the same
     # character, so a payload that came back this way is faithfully reflected
-    # and still executes — judging it as "mangled" is what made a template
+    # and still executes - judging it as "mangled" is what made a template
     # literal lab read as no reflection at all.
     return payload in re.sub(r"\\u([0-9a-fA-F]{4})", _unicode_escape_char, response)
 
@@ -84,7 +97,7 @@ def reflection_score(response: str, payload: str) -> float:
         return 1.0
     # The app may escape in place: each quote becomes ``\'`` and the rest of the
     # payload is untouched. That is a *faithful* reflection of a value the
-    # escaper rewrote, not a partial one, so it scores as full — the escaping is
+    # escaper rewrote, not a partial one, so it scores as full - the escaping is
     # then judged by the technique's own syntax check, not by this score.
     if escapes_in_place(response, payload):
         return 1.0
@@ -140,11 +153,11 @@ def is_payload_effective(
     # Inside <textarea>/<title> the content is raw text and inside <!-- --> it
     # is a comment: a <script>/<svg> there is inert until the payload closes the
     # element (</textarea>, </title>) or the comment (-->). That closing token
-    # has to survive *raw* and sit right before live markup — the element's own
+    # has to survive *raw* and sit right before live markup - the element's own
     # closing tag at the end of the template does not count. A scanner that
     # scores by character survival sees the tag and calls it executable; it is
     # not, and this is where "reflected" and "executes" diverge.
-    if ctx in ("textarea", "title", "html_comment"):
+    if ctx in ("textarea", "title", "html_comment") or ctx in _RAWTEXT_ELEMENT:
         return _rawtext_executable(payload, response, ctx)
 
     # --- href context: only navigable script URLs ---
@@ -219,17 +232,27 @@ def is_payload_effective(
     # reported vulnerable. Entity-encoded payloads that really do execute are
     # handled by the JSON/JS-attribute paths above, where the browser decodes
     # the value before interpreting it.
+    # Inside a <script> JS string/template/code position the browser keeps the
+    # payload as inert string data unless the injection really breaks the quote
+    # or closes the <script> element. The raw HTML-tag oracle only sees that
+    # "<img onerror=…>" survived and would misread that inert echo as a live
+    # tag, so an app that escapes the delimiter ("\/" in "<\/script>", "\"" in
+    # a JS string) would be reported vulnerable. Judge JS contexts by breakout
+    # only, and that oracle verifies the breakout survived *raw* in the output.
+    _JS_CTX = ("js_code", "js_string_double", "js_string_single", "js_template", "script_tag")
+    if ctx in _JS_CTX:
+        if score >= 0.5 and _js_string_breakout_executable(payload, response, ctx):
+            return True, "js_string_breakout"
+        return False, f"js_benign_reflection:score={score:.2f}"
+
     if score >= 1.0:
         if _html_tag_executable(payload, response):
             return True, "raw_executable_reflection"
         if _event_handler_executable(payload, response):
             return True, "raw_event_handler"
-        if ctx in ("js_code", "js_string_double", "js_string_single", "js_template"):
-            if _js_string_breakout_executable(payload, response, ctx):
-                return True, "js_string_breakout"
         return False, "raw_benign_reflection"
 
-    # Partial scores: ambient token matches only — require distinctive markers.
+    # Partial scores: ambient token matches only - require distinctive markers.
     # Raw response only, for the same reason as the block above: an entity the
     # server emitted is text, and unescaping the document manufactures markup.
     if score >= 0.5:
@@ -245,7 +268,7 @@ def is_payload_effective(
 # Distinctive reflection (anti ambient-HTML false positives)
 # ---------------------------------------------------------------------------
 
-# Generic openers that appear constantly in real pages — never use alone as proof.
+# Generic openers that appear constantly in real pages - never use alone as proof.
 _AMBIENT_PREFIXES = frozenset(
     {
         " onerr",
@@ -267,7 +290,7 @@ _AMBIENT_PREFIXES = frozenset(
 
 def _distinctive_markers(payload: str) -> List[str]:
     """
-    High-specificity substrings that prove *this* payload survived — not ambient HTML.
+    High-specificity substrings that prove *this* payload survived - not ambient HTML.
 
     Prefer bindings like ``onerror=alert`` / ``src=x onerror`` / full strip over
     generic `` onerr`` or ``<img src``.
@@ -279,7 +302,7 @@ def _distinctive_markers(payload: str) -> List[str]:
     if len(stripped) >= 10:
         markers.append(stripped)
 
-    # handler bound to alert/prompt/confirm — rare in ambient pages as a unit
+    # handler bound to alert/prompt/confirm - rare in ambient pages as a unit
     for m in re.finditer(
         r"on[a-z]{3,15}\s*=\s*(?:alert|prompt|confirm)(?:\s*\(|\s*`)",
         payload,
@@ -352,7 +375,7 @@ def _distinctive_reflection(payload: str, response: str) -> bool:
 
 def _payload_fragment_present(payload: str, response: str, min_len: int = 8) -> bool:
     """
-    Back-compat name used by callers/tests. Only distinctive markers count —
+    Back-compat name used by callers/tests. Only distinctive markers count -
     never ambient 6-char prefixes like `` onerr`` or ``<img sr``.
     """
     return _distinctive_reflection(payload, response)
@@ -412,7 +435,7 @@ def _html_tag_executable(
         return False
 
     # Distinctive marker present: also require the payload's tag family raw.
-    # The name alone proves nothing — a page carries its own ``<img>`` logo —
+    # The name alone proves nothing - a page carries its own ``<img>`` logo -
     # so the opener has to sit right before the distinctive marker, inside the
     # same tag, which is what the escaped echo fails to satisfy.
     tag_names = re.findall(r"<([a-zA-Z][a-zA-Z0-9]*)", payload)
@@ -494,7 +517,7 @@ def _inside_open_tag(response: str, payload: str) -> bool:
     # handler belongs inside text, not inside the earlier real tag.
     if window.rfind("&lt;") > last_lt:
         return False
-    # If that tag already closed — a ">" sits between its "<" and the handler —
+    # If that tag already closed - a ">" sits between its "<" and the handler -
     # the handler is in text, not inside the tag. This is what a tag-name filter
     # produces: `<svg/onload=alert(1)>` with `<svg` stripped leaves
     # `<div>/onload=alert(1)>`, where `onload=` follows the div's own ">" and
@@ -542,7 +565,7 @@ def _stripped_head(payload: str) -> str:
 
     A breakout that closes an attribute keeps ``1'><img`` intact while the
     rest is re-parsed as a new element, so the full payload never appears as a
-    contiguous string — the head is what proves the escape happened.
+    contiguous string - the head is what proves the escape happened.
     """
     m = re.search(r"<[a-zA-Z/!]", payload)
     return payload[: m.start()] if m else ""
@@ -566,8 +589,8 @@ def _stripped_head(payload: str) -> str:
 def _js_syntax_executable(payload: str, zone: str) -> bool:
     """True when *payload* still forms runnable JS inside a live handler.
 
-    Structured payloads — ``('1',alert(m),'')`` style comma expressions and
-    ``a||alert(m)||b`` — stay valid whatever the page appended after them, so
+    Structured payloads - ``('1',alert(m),'')`` style comma expressions and
+    ``a||alert(m)||b`` - stay valid whatever the page appended after them, so
     they are accepted on their own shape.
 
     A bare ``');alert(m)//`` breakout is different: the handler parser reads
@@ -682,24 +705,70 @@ def _js_string_breakout_executable(payload: str, decoded: str, ctx: str) -> bool
             # A template literal is not escaped by closing it: ``${…}`` is
             # evaluated in place, inside the literal, with the surrounding
             # quotes intact. Requiring a string breakout here would reject the
-            # one payload that works, so the interpolation itself is judged —
+            # one payload that works, so the interpolation itself is judged -
             # and it must call something, not merely interpolate a value.
             if re.search(r"\$\{[^}]*\b(?:alert|prompt|confirm|eval|fetch)\b", payload, re.I):
                 return True
             if _EXFIL_STMT.search(payload):
                 return True
-        if re.search(r"""['"`]\s*;\s*(?:alert|prompt|confirm)|</script>""", payload, re.I):
+        # The breakout only counts when its delimiter survived as *raw* source
+        # in the response. An app that escapes "/" to "\/" leaves "<\/script>"
+        # (never a close) and one that escapes the quote leaves "\";alert"
+        # (inert string data); the injected "<img onerror=…>" text survives
+        # either way, so judging the payload text alone reports those as live.
+        _delim = {"js_string_double": '"', "js_string_single": "'", "js_template": "`"}[ctx]
+        if _raw_js_breakout(payload, decoded, _delim):
             return True
         # A statement that fetches a marker host is an execution primitive: the
         # request is the proof, and it needs neither ``alert`` nor a backtick.
-        if _EXFIL_STMT.search(payload):
+        if _EXFIL_STMT.search(payload) and _EXFIL_STMT.search(decoded):
             return True
         # A run of backslashes before the quote is the breakout: whatever the
         # app escaped, an even run reads as a literal backslash and the quote
         # then really closes the string.
-        return bool(_BS_TEXT.search(payload))
-    if ctx == "js_code":
-        return bool(re.search(r"(?:alert|prompt|confirm)\s*(?:\(|`)", payload, re.I))
+        return bool(_BS_TEXT.search(payload) and _BS_TEXT.search(decoded))
+    if ctx in ("js_code", "script_tag"):
+        return bool(
+            re.search(r"(?:alert|prompt|confirm)\s*(?:\(|`)", payload, re.I)
+            and re.search(r"(?:alert|prompt|confirm)\s*(?:\(|`)", decoded, re.I)
+        )
+    return False
+
+
+def _raw_js_breakout(payload: str, resp: str, delim: str) -> bool:
+    """A JS string / ``<script>`` breakout counts only when the delimiter that
+    makes it a breakout survived un-escaped in the response.
+
+    Two forms execute, and each has an inert twin the output encoding produces:
+
+    * closing the element - ``</script><tag …>`` runs, ``<\\/script><tag …>``
+      is text, because the HTML tokenizer never sees ``</script`` in the twin;
+    * breaking the string - ``";alert(1)`` runs, ``\\";alert(1)`` is text.
+
+    *delim* is the quote that opened the string being injected into: only that
+    character closes it. A ``'`` inside a ``"``-delimited string is a literal,
+    so a ``';alert(1)`` payload reflected there is inert and must not confirm.
+    """
+    mt = re.search(r"</script\s*>\s*<(\w+)", payload, re.I)
+    if mt and re.search(rf"</script\s*>\s*<{re.escape(mt.group(1))}\b", resp, re.I):
+        return True
+    # The breakout must be the *payload's* own delimiter closing the string,
+    # then a call - not the string's opening delimiter followed by inert payload
+    # code, and not a mismatched quote that never closes the string. So anchor
+    # on the payload's "<delim><call>" unit and require it to survive in the
+    # response with the delimiter un-escaped (an app that writes "\"" before the
+    # call leaves the code as string data).
+    q = re.escape(delim)
+    pm = re.search(
+        rf"""{q}\s*(?:;|\)|\]|\}}|\+|,|-|&&|\|\|)?\s*(?:alert|prompt|confirm|eval)\s*[(`]""",
+        payload,
+        re.I,
+    )
+    if pm:
+        seq = re.escape(pm.group(0))
+        for m in re.finditer(seq, resp):
+            if m.start() == 0 or resp[m.start() - 1] != "\\":
+                return True
     return False
 
 
@@ -732,7 +801,7 @@ def _rawtext_executable(payload: str, response: str, ctx: str):
     The only way out is to close the enclosing construct and then open live
     markup: ``</textarea><svg onload=…>``, ``</title><img …>``, or ``--><svg…>``
     for a comment. The closing token and the tag that follows it must appear
-    *raw and contiguous* in the response — a target that strips ``</textarea``
+    *raw and contiguous* in the response - a target that strips ``</textarea``
     (or ``-->``) leaves the tag sitting inside the element, inert, even though
     every character of the payload survived. Matching against the raw bytes,
     and requiring the close to be adjacent to the opening tag, is what stops an
@@ -750,7 +819,7 @@ def _rawtext_executable(payload: str, response: str, ctx: str):
             return True, "comment_breakout"
         return False, "comment_close_stripped"
 
-    element = ctx  # "textarea" | "title"
+    element = _RAWTEXT_ELEMENT.get(ctx, ctx)  # "textarea" | "title" | "xmp" | …
     m = re.search(rf"</\s*{element}\s*>\s*<\s*([a-zA-Z][\w-]*)", payload, re.I)
     if not m:
         return False, f"rawtext_{element}_not_broken_out"
@@ -763,7 +832,7 @@ def _rawtext_executable(payload: str, response: str, ctx: str):
 def _attr_breakout_executable(
     payload: str, response: str, decoded: str, ctx: str
 ) -> bool:
-    """Quote breakout into event handler or new tag — requires distinctive reflection."""
+    """Quote breakout into event handler or new tag - requires distinctive reflection."""
     body = decoded if payload in decoded or _distinctive_reflection(payload, decoded) else response
     if payload not in body and not _distinctive_reflection(payload, body):
         if payload not in response and not _distinctive_reflection(payload, response):
@@ -775,7 +844,7 @@ def _attr_breakout_executable(
     # The structural match is against the *raw* response, not the entity-decoded
     # body: the delimiter quote and the handler have to survive unescaped to end
     # the attribute. A target that escapes " to &quot; reflects `" onfocus=` as
-    # `&quot; onfocus=` — decoding that back to `" onfocus=` would read the
+    # `&quot; onfocus=` - decoding that back to `" onfocus=` would read the
     # neutralised quote as a real breakout, which is the false positive this
     # guards against. ``_distinctive_reflection`` still runs against ``body`` as
     # a presence check (the payload did reflect somewhere); only the delimiter
@@ -808,10 +877,10 @@ def _attr_breakout_executable(
     # tag never escapes the value. A target that turns " into &quot; leaves
     # `"><script>` reflected as `&quot;><script>`: the script sits inside the
     # attribute and never parses. The old check looked for `"><` anywhere in
-    # the body, which also matches the page's own `value="...">` markup — so a
+    # the body, which also matches the page's own `value="...">` markup - so a
     # safely-escaped reflection was read as a breakout. Instead require the
-    # payload's *own* signature — its literal quote, then `>`, then the tag it
-    # opens — to appear in the body, anchored to the payload's marker where one
+    # payload's *own* signature - its literal quote, then `>`, then the tag it
+    # opens - to appear in the body, anchored to the payload's marker where one
     # exists, so an ambient `"><tag` elsewhere on the page cannot stand in for a
     # breakout that did not happen.
     #
@@ -819,7 +888,7 @@ def _attr_breakout_executable(
     # entity-decoded one: inside value="...", &quot; decodes to a " that is
     # part of the value's text, not a delimiter that ends the attribute. Judging
     # the breakout on the decoded body would read that escaped quote as a real
-    # one — exactly the false positive this guards against.
+    # one - exactly the false positive this guards against.
     mbo = re.search(r"""(["'])\s*>\s*<\s*([a-zA-Z][\w-]*)""", payload)
     if mbo and (payload in body or _distinctive_reflection(payload, body)):
         quote = re.escape(mbo.group(1))
@@ -838,8 +907,8 @@ def _attr_breakout_executable(
     # Quote break-out into an attribute/event (``" autofocus onfocus=alert``).
     # Held to the raw response and anchored to the delimiter quote: the handler
     # binding must follow a *raw* quote that ended the attribute. Matching the
-    # decoded body here (as this branch once did) let an escaped `&quot;` —
-    # which never ends the attribute — stand in for a break-out, flagging a
+    # decoded body here (as this branch once did) let an escaped `&quot;` -
+    # which never ends the attribute - stand in for a break-out, flagging a
     # value that only reflected safely inside quotes.
     if re.search(r"""["']\s*(?:[a-z]+\s+)*on[a-z]+""", payload, re.I) and (
         payload in body or _distinctive_reflection(payload, body)
@@ -857,7 +926,7 @@ def _attr_breakout_executable(
 def _looks_executable(payload: str, response: str) -> bool:
     """
     Backward-compatible helper used by tests/callers without context.
-    Strict: tags or event handlers only — never bare alert() text.
+    Strict: tags or event handlers only - never bare alert() text.
     """
     return _html_tag_executable(payload, response) or _event_handler_executable(
         payload, response

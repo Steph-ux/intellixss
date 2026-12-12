@@ -3,8 +3,8 @@
 The per-host browser budget is small on purpose, and the stages that spend it
 are not equally justified. A stored sink was written and read back on the wire
 before the browser is asked anything; a page stage is a guess about a source the
-URL cannot drive — a route the bundle suggests, a value read from
-``localStorage`` — and a handful of them will use a whole budget on their own.
+URL cannot drive - a route the bundle suggests, a value read from
+``localStorage`` - and a handful of them will use a whole budget on their own.
 
 Running the guesses first is how a proven sink ended a scan unconfirmed with
 ``confirm_budget_exhausted``. This pins the order: evidence, then guesses.

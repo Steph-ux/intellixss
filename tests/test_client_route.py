@@ -4,8 +4,8 @@ A hash-routed single-page application never sends its route to the server, so
 nothing in the document or the query string describes it. The only evidence is
 the bundle: the component reads ``route.snapshot.queryParams.q`` and the search
 box navigates to ``/search`` with ``{queryParams:{q:…}}``. Juice Shop's
-documented DOM XSS lives exactly there — ``q`` reaches
-``bypassSecurityTrustHtml`` and lands in ``[innerHTML]`` — and a discovery pass
+documented DOM XSS lives exactly there - ``q`` reaches
+``bypassSecurityTrustHtml`` and lands in ``[innerHTML]`` - and a discovery pass
 that only looks at ``location.search`` reports the page as clean.
 """
 
@@ -31,7 +31,7 @@ def test_navigate_call_pairs_the_route_with_its_query_key():
 
 
 def test_snapshot_query_param_is_read_without_a_route():
-    """The reader is in a different method than the writer — that is the point.
+    """The reader is in a different method than the writer - that is the point.
 
     ``filterTable`` only proves the key exists; the route comes from the call
     that navigates to it. Discovery must collect the key even when the reader

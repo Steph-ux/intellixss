@@ -235,7 +235,7 @@ async def test_a_client_side_finding_does_not_hide_the_bundle_targets():
 
     The browser stage drives the SPA and stores a record in whatever form the
     page renders; that used to ``return`` from ``scan_stored_auto``, so the
-    write targets read out of the bundle — the review ``PUT`` among them —
+    write targets read out of the bundle - the review ``PUT`` among them -
     were never tested at all. A site with two stored sinks reported one.
     """
     from types import SimpleNamespace
@@ -297,7 +297,7 @@ async def test_a_client_side_finding_does_not_hide_the_bundle_targets():
 
 
 async def test_every_write_target_with_a_sink_is_reported():
-    """Two writable endpoints, two findings — not just the first one.
+    """Two writable endpoints, two findings - not just the first one.
 
     The target loop also returned on the first hit, so a scan that reached a
     complaints API stopped before the review API behind it.

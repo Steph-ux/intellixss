@@ -13,6 +13,8 @@
     "trap_noscript": "noscript",
     "trap_template": "template",
     "trap_csp": "html_text_csp",
+    "reflect_xmp": "rawtext_xmp",
+    "reflect_noscript_vuln": "noscript",
     "hard_tag_block": "html_text_tagblock",
     "hard_attr_events": "attr_double_eventblock",
     "safe_escaped": "html_text_escaped",
@@ -20,7 +22,9 @@
     "safe_noreflect": "no_reflection",
     "trap_text_no_lt": "html_text_no_lt",
     "trap_attr_quote_only": "attr_double_quote_escaped",
-    "trap_js_escaped": "js_string_escaped"
+    "trap_js_escaped": "js_string_escaped",
+    "trap_js_slash_escaped": "js_string_slash_escaped",
+    "trap_xmp": "rawtext_xmp_closed"
   },
   "vuln": [
     "reflect_html",
@@ -31,6 +35,8 @@
     "reflect_filtered",
     "dom_query",
     "hard_js_template",
+    "reflect_xmp",
+    "reflect_noscript_vuln",
     "hard_tag_block",
     "hard_attr_events"
   ],
@@ -45,15 +51,17 @@
     "safe_noreflect",
     "trap_text_no_lt",
     "trap_attr_quote_only",
-    "trap_js_escaped"
+    "trap_js_escaped",
+    "trap_js_slash_escaped",
+    "trap_xmp"
   ],
   "tools": {
     "intellixss": {
-      "true_positives": 10,
-      "vuln_total": 10,
+      "true_positives": 12,
+      "vuln_total": 12,
       "false_positives": 0,
-      "clean_total": 11,
-      "confirmed": 10,
+      "clean_total": 13,
+      "confirmed": 12,
       "recall": 1.0,
       "precision": 1.0,
       "per_endpoint": {
@@ -109,6 +117,14 @@
           false,
           false
         ],
+        "reflect_xmp": [
+          true,
+          true
+        ],
+        "reflect_noscript_vuln": [
+          true,
+          true
+        ],
         "hard_tag_block": [
           true,
           true
@@ -140,18 +156,26 @@
         "trap_js_escaped": [
           false,
           false
+        ],
+        "trap_js_slash_escaped": [
+          false,
+          false
+        ],
+        "trap_xmp": [
+          false,
+          false
         ]
       },
-      "seconds": 77.6
+      "seconds": 88.5
     },
     "dalfox": {
-      "true_positives": 10,
-      "vuln_total": 10,
-      "false_positives": 8,
-      "clean_total": 11,
+      "true_positives": 12,
+      "vuln_total": 12,
+      "false_positives": 10,
+      "clean_total": 13,
       "confirmed": 10,
       "recall": 1.0,
-      "precision": 0.556,
+      "precision": 0.545,
       "per_endpoint": {
         "reflect_html": [
           true,
@@ -205,6 +229,14 @@
           true,
           true
         ],
+        "reflect_xmp": [
+          true,
+          false
+        ],
+        "reflect_noscript_vuln": [
+          true,
+          false
+        ],
         "hard_tag_block": [
           true,
           true
@@ -236,18 +268,26 @@
         "trap_js_escaped": [
           true,
           false
+        ],
+        "trap_js_slash_escaped": [
+          true,
+          false
+        ],
+        "trap_xmp": [
+          true,
+          false
         ]
       },
-      "seconds": 247.5
+      "seconds": 302.9
     },
     "xsstrike": {
-      "true_positives": 10,
-      "vuln_total": 10,
-      "false_positives": 1,
-      "clean_total": 11,
+      "true_positives": 12,
+      "vuln_total": 12,
+      "false_positives": 2,
+      "clean_total": 13,
       "confirmed": 0,
       "recall": 1.0,
-      "precision": 0.909,
+      "precision": 0.857,
       "per_endpoint": {
         "reflect_html": [
           true,
@@ -301,6 +341,14 @@
           true,
           false
         ],
+        "reflect_xmp": [
+          true,
+          false
+        ],
+        "reflect_noscript_vuln": [
+          true,
+          false
+        ],
         "hard_tag_block": [
           true,
           false
@@ -332,9 +380,17 @@
         "trap_js_escaped": [
           false,
           false
+        ],
+        "trap_js_slash_escaped": [
+          false,
+          false
+        ],
+        "trap_xmp": [
+          true,
+          false
         ]
       },
-      "seconds": 103.3
+      "seconds": 141.1
     }
   }
 }

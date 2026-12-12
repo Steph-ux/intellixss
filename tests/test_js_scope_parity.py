@@ -2,7 +2,7 @@
 
 The regex analyser is not replaced; it is kept as the reference and compared
 case by case. Every case below states which answer is *correct* and why, so a
-disagreement is a verdict rather than a preference — the new engine may only
+disagreement is a verdict rather than a preference - the new engine may only
 differ where it is right.
 
 Two directions are checked separately:
@@ -51,7 +51,7 @@ def test_the_regex_engine_also_drops_what_its_window_invented(name, js):
     220 bytes back across the statement boundary and read ``obj[key] =
     location.hash`` as the source of the next statement's sink. With the window
     bounded to its own statement the regex engine now agrees with the tree, and
-    the case belongs here — the table above is for defects the regex engine
+    the case belongs here - the table above is for defects the regex engine
     still has, not for ones it has been cured of.
     """
     assert _regex(js) == [], f"{name}: the regex engine still invents a flow"

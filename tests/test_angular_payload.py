@@ -2,7 +2,7 @@
 
 Angular evaluates a ``{{…}}`` expression inside an ``ng-app`` subtree. The
 expression that reaches ``Function`` is a JS string literal, and the marker has
-to sit inside it — nested inside whatever quotes the expression already uses.
+to sit inside it - nested inside whatever quotes the expression already uses.
 Getting that nesting wrong produces a payload that is echoed verbatim by the
 page and never runs, which reads as a "clean" result on a vulnerable page.
 """

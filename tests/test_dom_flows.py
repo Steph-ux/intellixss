@@ -2,7 +2,7 @@
 
 Every case here was a real miss against a lab: the flow existed, the scanner
 saw nothing, and the parameter was declared dead. The static analyzer is the
-only component that can find these — the server never echoes the value, so no
+only component that can find these - the server never echoes the value, so no
 reflection check will ever fire.
 """
 
@@ -18,7 +18,7 @@ def _page(js: str) -> str:
 
 
 def test_document_write_takes_a_tainted_call_argument():
-    """``document.write('<img …' + q)`` — the taint is after the sink name."""
+    """``document.write('<img …' + q)`` - the taint is after the sink name."""
     js = (
         "function track(q){ document.write('<img src=\"/t.gif?s='+q+'\">'); }\n"
         "var q = new URLSearchParams(window.location.search).get('search');\n"

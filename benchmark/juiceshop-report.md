@@ -107,7 +107,7 @@ about a header, that header. No payload is pre-written by the harness.
 
 ## Stored records that do not execute
 
-A record the page keeps and renders as text: the value is stored and comes back, and the page gives nothing in it a chance to run. It is replayed the same way a confirmed finding is, so the row says whether the wire agrees — a record the replay cannot reproduce was not one.
+A record the page keeps and renders as text: the value is stored and comes back, and the page gives nothing in it a chance to run. It is replayed the same way a confirmed finding is, so the row says whether the wire agrees - a record the replay cannot reproduce was not one.
 
 
 ## Not reached by the roster, and why

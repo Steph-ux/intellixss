@@ -11,7 +11,7 @@ share a namespace, separated only by an inline guard::
 
 Lexically this is one binding whose last write wins. Operationally every
 definition runs, so analysis by last-write cannot see the sink in ``a`` and
-reports the bundle as clean — which is exactly what the Juice Shop's
+reports the bundle as clean - which is exactly what the Juice Shop's
 ``main.js`` produced: 1.2 MB, 4943 blocks, 9018 bindings, zero flows.
 
 These tests pin the *distinction* rather than the leniency: a name declared
