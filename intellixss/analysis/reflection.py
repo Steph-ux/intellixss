@@ -716,7 +716,8 @@ def _js_string_breakout_executable(payload: str, decoded: str, ctx: str) -> bool
         # (never a close) and one that escapes the quote leaves "\";alert"
         # (inert string data); the injected "<img onerror=…>" text survives
         # either way, so judging the payload text alone reports those as live.
-        if _raw_js_breakout(payload, decoded):
+        _delim = {"js_string_double": '"', "js_string_single": "'", "js_template": "`"}[ctx]
+        if _raw_js_breakout(payload, decoded, _delim):
             return True
         # A statement that fetches a marker host is an execution primitive: the
         # request is the proof, and it needs neither ``alert`` nor a backtick.
@@ -734,7 +735,7 @@ def _js_string_breakout_executable(payload: str, decoded: str, ctx: str) -> bool
     return False
 
 
-def _raw_js_breakout(payload: str, resp: str) -> bool:
+def _raw_js_breakout(payload: str, resp: str, delim: str) -> bool:
     """A JS string / ``<script>`` breakout counts only when the delimiter that
     makes it a breakout survived un-escaped in the response.
 
@@ -743,12 +744,31 @@ def _raw_js_breakout(payload: str, resp: str) -> bool:
     * closing the element — ``</script><tag …>`` runs, ``<\\/script><tag …>``
       is text, because the HTML tokenizer never sees ``</script`` in the twin;
     * breaking the string — ``";alert(1)`` runs, ``\\";alert(1)`` is text.
+
+    *delim* is the quote that opened the string being injected into: only that
+    character closes it. A ``'`` inside a ``"``-delimited string is a literal,
+    so a ``';alert(1)`` payload reflected there is inert and must not confirm.
     """
     mt = re.search(r"</script\s*>\s*<(\w+)", payload, re.I)
     if mt and re.search(rf"</script\s*>\s*<{re.escape(mt.group(1))}\b", resp, re.I):
         return True
-    if re.search(r"""(?<!\\)['"`]\s*(?:;|\)|\+|,|-)?\s*(?:alert|prompt|confirm|eval)\s*[(`]""", resp, re.I):
-        return True
+    # The breakout must be the *payload's* own delimiter closing the string,
+    # then a call — not the string's opening delimiter followed by inert payload
+    # code, and not a mismatched quote that never closes the string. So anchor
+    # on the payload's "<delim><call>" unit and require it to survive in the
+    # response with the delimiter un-escaped (an app that writes "\"" before the
+    # call leaves the code as string data).
+    q = re.escape(delim)
+    pm = re.search(
+        rf"""{q}\s*(?:;|\)|\]|\}}|\+|,|-|&&|\|\|)?\s*(?:alert|prompt|confirm|eval)\s*[(`]""",
+        payload,
+        re.I,
+    )
+    if pm:
+        seq = re.escape(pm.group(0))
+        for m in re.finditer(seq, resp):
+            if m.start() == 0 or resp[m.start() - 1] != "\\":
+                return True
     return False
 
 

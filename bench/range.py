@@ -65,6 +65,12 @@ ENDPOINTS = {
     # clears it; a character-survival one false-positives.
     "trap_csp": (False, "html_text_csp", "<div>{q}</div>"),
 
+    # Raw-text elements beyond textarea/title: a payload is live only once it
+    # closes the element and opens a tag. Here the close survives, so the
+    # breakout works — vulnerable.
+    "reflect_xmp": (True, "rawtext_xmp", "<xmp>{q}</xmp>"),
+    "reflect_noscript_vuln": (True, "noscript", "<noscript>{q}</noscript>"),
+
     # --- vulnerable, harder (tests filter-bypass depth) ---
     # Blocks the two most common tags; a scanner must reach for another.
     "hard_tag_block": (True, "html_text_tagblock", "<div>{q}</div>"),
@@ -85,6 +91,19 @@ ENDPOINTS = {
     # Inside a JS string where quote, backslash and "<" are all neutralised: the
     # string cannot be closed and <script> cannot be ended. Not exploitable.
     "trap_js_escaped": (False, "js_string_escaped", "<script>var a=\"{q}\";</script>"),
+    # Inside a JS string, the quote and "/" are escaped but "<" is not: a
+    # "</script><img onerror=…>" payload becomes "<\/script><img onerror=…>".
+    # The <img> text survives raw, but "<\/script>" never closes the element,
+    # so the tag stays inert string data. A scanner that reads the surviving
+    # "<img onerror=" as a live tag false-positives; judging the raw breakout
+    # does not.
+    "trap_js_slash_escaped": (False, "js_string_slash_escaped",
+                              "<script>var a=\"{q}\";</script>"),
+    # A raw-text <xmp> whose closing tag is stripped: the injected tag is inert
+    # literal text, even though every character survives. The twin of
+    # reflect_xmp, and the false positive that routing <xmp> to the JS context
+    # used to produce.
+    "trap_xmp": (False, "rawtext_xmp_closed", "<xmp>{q}</xmp>"),
 }
 
 PAGE = "<!doctype html><html><head><title>range</title></head><body>{inner}</body></html>"
@@ -126,6 +145,15 @@ def render(name: str, q: str) -> str:
     elif name == "trap_js_escaped":
         safe = q.replace("\\", "\\\\").replace('"', '\\"').replace("<", "\\x3c")
         inner = tmpl.format(q=safe)
+    elif name == "trap_js_slash_escaped":
+        # Quote and "/" are escaped; "<" is left raw. "</script>" -> "<\/script>"
+        # (never a close), so the injected tag is inert string data.
+        safe = q.replace("\\", "\\\\").replace('"', '\\"').replace("/", "\\/")
+        inner = tmpl.format(q=safe)
+    elif name == "trap_xmp":
+        import re
+
+        inner = tmpl.format(q=re.sub(r"</\s*xmp", "", q, flags=re.I))
     elif name == "trap_textarea":
         import re
 

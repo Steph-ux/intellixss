@@ -45,3 +45,24 @@ def test_html_tag_inside_js_string_without_breakout_is_inert():
     body = '<script>var q = "<img src=x onerror=alert(1)>";</script>'
     ok, _ = is_payload_effective(body, payload, "js_string_double")
     assert ok is False
+
+
+def test_mismatched_quote_does_not_break_out():
+    # A single quote cannot close a double-quoted string: inert.
+    body = '<script>var a="1\';alert(\'x\')//";</script>'
+    ok, _ = is_payload_effective(body, "1';alert('x')//", "js_string_double")
+    assert ok is False
+
+
+def test_single_quote_breakout_in_single_string_confirms():
+    body = "<script>var a='';alert(1)//';</script>"
+    ok, _ = is_payload_effective(body, "';alert(1)//", "js_string_single")
+    assert ok is True
+
+
+def test_bare_code_inside_escaped_string_is_inert():
+    # The string's opening delimiter followed by inert payload code must not be
+    # read as a breakout.
+    body = '<script>var a="eval(atob(\'x\'))";</script>'
+    ok, _ = is_payload_effective(body, "eval(atob('x'))", "js_string_double")
+    assert ok is False
