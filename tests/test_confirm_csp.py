@@ -2,7 +2,7 @@
 
 The element ``<svg onload=alert('marker')>`` is parsed into the DOM, so its
 ``onload`` attribute carries the marker whether or not the handler ran. Under
-``script-src 'none'`` the handler never runs — a real browser does not fire it.
+``script-src 'none'`` the handler never runs - a real browser does not fire it.
 Crediting execution from the attribute's mere presence (its source) was a false
 CONFIRMED; execution must be proven by a signal the handler emits (dialog /
 console / off-origin request), which a strict CSP prevents. So the confirmer

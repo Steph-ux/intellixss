@@ -72,7 +72,7 @@ def _mark_unquoted(marker: str) -> str:
     A server that escapes quotes writes ``'`` as ``\\u0027``; inside a template
     interpolation that escape is not re-read as a quote, so the call silently
     never fires. ``String.fromCharCode`` produces the same marker from numbers,
-    which no quote filter can see — measured on a lab that blocks quotes and
+    which no quote filter can see - measured on a lab that blocks quotes and
     both brackets yet executes an interpolation carrying no literal.
     """
     codes = ",".join(str(ord(c)) for c in marker)
@@ -183,8 +183,8 @@ _HREF = [
     "data:text/html,<script>PO</script>",
     "javascript:eval(atob('BASE64_PLACEHOLDER'))",
     # A URL attribute is normally a link the user follows, and ``javascript:``
-    # is the way in. But the element is not always clickable — the canonical
-    # link, a preload, a stylesheet — while the value still sits inside a
+    # is the way in. But the element is not always clickable - the canonical
+    # link, a preload, a stylesheet - while the value still sits inside a
     # quoted attribute on it. Leaving the URL and declaring a shortcut on that
     # element reaches the same interpreter through an input event. The
     # shortcut spells the call itself: ``_templ`` would insert ``alert('…')``
@@ -197,7 +197,7 @@ def _href_shortcut(template: str, marker: str, quote: str) -> str:
     """Fill a shortcut handler declared on the element owning a URL attribute.
 
     The attribute's delimiters are already spent, so the handler is called with
-    backticks — an ``alert('…')`` would end the attribute right there.
+    backticks - an ``alert('…')`` would end the attribute right there.
     """
     return template.replace("_SHORTCUT_", f"alert(`{marker}`)").replace("Q", quote)
 
@@ -262,7 +262,7 @@ _JS_SINGLE = [
     "'-PO-'",
     # The quote is escaped, so the escape itself is the breakout: the app
     # prefixes its own backslash to the quote *after* copying the value, so a
-    # value that already ends in one becomes ``\\'`` — an even run, which is a
+    # value that already ends in one becomes ``\\'`` - an even run, which is a
     # literal backslash followed by a real end-of-string. With the literal
     # closed, the rest of the payload is code, and it is written without any
     # quote so the app has nothing left to escape. ``new Image`` needs no
@@ -451,7 +451,7 @@ def generate_payloads(
         # canonical link tag proves why that has to be an input *event*: a
         # ``<link>`` is never rendered and is never focusable, so it can only be
         # reached through a shortcut the browser binds to whatever carries the
-        # ``accesskey`` — and the click that shortcut synthesises cannot be
+        # ``accesskey`` - and the click that shortcut synthesises cannot be
         # reproduced by dispatching a DOM event.
         live = set(char_probe.allowed_chars) if char_probe else set()
         q = quote or ("'" if context == InjectionContext.HTML_ATTR_SINGLE else '"')
@@ -547,7 +547,7 @@ def _entity_recover(
     When the probe shows ``'`` reflected as ``&#39;``, the app is *encoding*
     rather than stripping. In HTML-attribute JS contexts the browser decodes
     entities before the handler runs, so a prompt that already contains the
-    entity is the working payload — sending the raw quote only gets
+    entity is the working payload - sending the raw quote only gets
     double-encoded. These variants go first because they are proven against
     the measured behaviour of this exact parameter.
     """
@@ -606,8 +606,8 @@ def _is_expression_breakout(p: str) -> bool:
 
     Two shapes qualify:
 
-    * ``1'||alert(1)||'`` — short-circuits, so it needs no closing ``)``;
-    * ``1',alert(1),'`` — the comma operator, so the enclosing call stays
+    * ``1'||alert(1)||'`` - short-circuits, so it needs no closing ``)``;
+    * ``1',alert(1),'`` - the comma operator, so the enclosing call stays
       valid and runs our code beside it.
 
     Both contain a quote only because the page's own encoder supplies it, so a
@@ -634,7 +634,7 @@ def _is_breakout(p: str) -> bool:
 
     A backslash before a quote counts too. The app escapes the quote by
     prefixing a backslash *after* copying the user's own characters, so a value
-    that ends in one backslash produces ````\\'```` — an even run, which the JS
+    that ends in one backslash produces ````\\'```` - an even run, which the JS
     parser reads as a literal backslash and then a real quote.
 
     A marker-carrying image counts as well: ``x.src=…`` runs code and its own
@@ -693,7 +693,7 @@ def _char_filter(
     problem = set(probe.blocked_chars) | set(probe.encoded_chars.keys())
     # In JS-string contexts the browser decodes HTML entities *before* the
     # handler runs, so an entity form of a quote is a usable payload even
-    # though the app "encodes" that quote — it is not a dead character.
+    # though the app "encodes" that quote - it is not a dead character.
     entity_ok = bool(probe.encoded_chars) and not probe.blocked_chars
     if not problem:
         return payloads
@@ -806,7 +806,7 @@ def _rank(
                 s += 80
             if "accesskey" in pl:
                 # A URL attribute is a scheme the browser is asked to follow,
-                # and a hijacked scheme only runs once the link is clicked — a
+                # and a hijacked scheme only runs once the link is clicked - a
                 # canonical link, a preload and a stylesheet never are. Declaring
                 # a shortcut on the element that owns the attribute leaves the
                 # URL grammar entirely and reaches the handler through an input

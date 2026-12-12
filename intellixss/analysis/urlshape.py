@@ -1,6 +1,6 @@
 """Field-shape detection: a value that must look like a link to be accepted.
 
-Some forms police the *shape* of a field rather than its characters — a
+Some forms police the *shape* of a field rather than its characters - a
 "Website" input with ``pattern="(http:|https:).+"`` rejects anything that is not
 a URL before the handler runs, while the sink behind that check still renders
 whatever it was given. The wrapping below carries a value past that check

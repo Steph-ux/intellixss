@@ -2,7 +2,7 @@
 
 The stored pass writes a harmless ``<b>ixp</b><marker>`` and reads the page to
 learn whether a tag survives at all. A page that re-serialises the record is
-free to answer with another formatting element — ``strong`` for the ``b`` it was
+free to answer with another formatting element - ``strong`` for the ``b`` it was
 given, an attribute the editor added, the tag moved inside a wrapper. Looking
 for the tag it was handed back byte for byte reads a kept element as a stripped
 one, the scan then believes every payload in that record is inert, and a fully
@@ -48,7 +48,7 @@ def probes(page: str) -> bool:
         # ``page`` says where the record is and what survived of it. The trail
         # the probe wrote for its own record is added after the marker, so a
         # page that kept the element and one that stripped it differ in the
-        # element alone — the way the probe's own read-back does.
+        # element alone - the way the probe's own read-back does.
         text = page.replace(MARKER, f"{MARKER}w{SHIPPED['value'][-5:]}")
         return 200, text, {}
 
@@ -120,7 +120,7 @@ def test_a_word_the_page_escaped_is_still_the_probe_word():
     """The word is looked for by shape, not by the bytes that were sent.
 
     An application that escapes the value on the way out writes a backslash
-    where the probe wrote a letter — on the Juice Shop profile, before every
+    where the probe wrote a letter - on the Juice Shop profile, before every
     letter of ``ixp``, and before the ``c`` of the digits. The element is there
     and the record is in it; reading the page by the exact bytes it was handed
     claimed the page stripped markup it kept, and every payload in that record

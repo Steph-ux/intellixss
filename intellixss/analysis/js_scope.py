@@ -2,7 +2,7 @@
 
 The regex analyser keys taint by *name*: one flat ``Dict[str, str]`` shared by
 every function of a bundle. That works on a minified file where each identifier
-happens to be unique, and fails on everything else — a local ``const hash`` is
+happens to be unique, and fails on everything else - a local ``const hash`` is
 indistinguishable from ``location.hash``, two ``render()`` bodies overwrite each
 other, a destructuring declares no name the rules can see, and a closure that
 reads an outer tainted variable is invisible because the variable is never
@@ -185,7 +185,7 @@ _STORAGE_METHODS = {"getItem", "setItem"}
 # Functions whose return value cannot carry an HTML/JS-breaking character, so a
 # source passed through one is neutralised: ``el.innerHTML =
 # encodeURIComponent(location.hash)`` is not DOM-XSS. The call expression that
-# wraps a tainted argument in one of these stops propagating the taint — this
+# wraps a tainted argument in one of these stops propagating the taint - this
 # is what a parse-aware engine models and a character-survival metric cannot.
 # Matched on the callee's final name, so ``JSON.stringify`` and
 # ``DOMPurify.sanitize`` are covered by their last segment.
@@ -201,8 +201,8 @@ _SANITIZER_NAMES = {
 # ``src`` and ``href`` are the same property for two different consequences.
 # On a ``<script>``, ``<iframe>`` or ``<img>`` the value is a URL the browser
 # fetches, and a URL payload is a script URL or a ``javascript:`` navigation,
-# never an HTML string that would land in the element's markup. Anywhere else —
-# ``location.href``, an ``<a>`` — the value is navigated to. The families are
+# never an HTML string that would land in the element's markup. Anywhere else -
+# ``location.href``, an ``<a>`` - the value is navigated to. The families are
 # kept apart because the payload builder chooses differently for each.
 _SINK_PROPERTIES: Dict[str, str] = {
     "innerHTML": "innerHTML",
@@ -268,7 +268,7 @@ _TRUST_SINKS = {
     "bypassSecurityTrustUrl": ("location_assign", "src"),
 }
 # Methods that send a request. ``http.get(url).subscribe(…)`` hands the
-# callback a response, so the verb is what names it — but only when the object
+# callback a response, so the verb is what names it - but only when the object
 # it is called on is itself named like a request client, or every ``.get`` in a
 # bundle would become a source.
 _HTTP_VERBS = {"get", "post", "put", "patch", "delete", "head", "options", "request"}
@@ -315,7 +315,7 @@ def _is_code_string(node: Node, src: bytes) -> bool:
 
     A literal is code only if it interpolates or concatenates something,
     which the resolver sees through taint; an identifier, member or call is a
-    value the analysis cannot type, so it is read as text — the conservative
+    value the analysis cannot type, so it is read as text - the conservative
     choice for ``setTimeout``, since a function argument is never a string.
     """
     return node.type in ("template_string", "binary_expression", "call_expression",
@@ -327,7 +327,7 @@ def _created_element_type(node: Optional[Node], src: bytes) -> Optional[str]:
     """The tag name in ``document.createElement("script")``, if *node* is one.
 
     ``createElement`` names the element in a string argument. Only a literal is
-    read — ``createElement(tag)`` names nothing the analysis can prove, and a
+    read - ``createElement(tag)`` names nothing the analysis can prove, and a
     guess here would choose a payload family for the wrong element.
     """
     if node is None or node.type != "call_expression":
@@ -570,7 +570,7 @@ def _member_parts(node: Node, src: bytes) -> Tuple[str, str, str]:
     """``(base, property, kind)`` for a member/subscript expression.
 
     ``kind`` is ``dot`` for ``a.b``, ``sub`` for ``a["b"]`` and ``computed`` when
-    the property is not a literal — the case that must never be guessed.
+    the property is not a literal - the case that must never be guessed.
     """
     obj = _child(node, "object")
     prop = _child(node, "property")
@@ -610,7 +610,7 @@ class _Resolver:
         self._class_of_name: Dict[str, int] = {}
         # Field writes noticed while walking, applied once the whole program has
         # been read. Each write keeps the block it was made in, because that is
-        # the scope its value resolves in — ``this.userData = t.userData`` means
+        # the scope its value resolves in - ``this.userData = t.userData`` means
         # nothing in the class body, where ``t`` is not visible.
         self._field_writes: List[Tuple[Node, int, str, int]] = []
         # The root of the parsed program and its block, kept for the sink index
@@ -655,7 +655,7 @@ class _Resolver:
         return b
 
     def _lookup(self, block_index: int, name: str) -> Optional[Binding]:
-        """Resolve *name* from *block_index* outward — the scope chain."""
+        """Resolve *name* from *block_index* outward - the scope chain."""
         seen = 0
         idx: Optional[int] = block_index
         while idx is not None and seen < 64:
@@ -689,8 +689,8 @@ class _Resolver:
         """The class whose field *node* names, or None when it names none.
 
         ``this.userData`` is a field of the enclosing class. ``s.userData`` is a
-        field of the class ``s`` was constructed from. Anything else — an object
-        literal's property, a computed member, a name that is not a class — is
+        field of the class ``s`` was constructed from. Anything else - an object
+        literal's property, a computed member, a name that is not a class - is
         not a field, and guessing here is what produces flows from nothing.
         """
         if node is None or node.type not in ("member_expression", "subscript_expression"):
@@ -713,7 +713,7 @@ class _Resolver:
         """Whether a ``src``/``href`` set on *base* is a navigation, not markup.
 
         True only when the receiver is *proven* to be an element the browser
-        navigates to — ``var f = document.createElement("iframe")`` followed
+        navigates to - ``var f = document.createElement("iframe")`` followed
         back to its initializer, or the ``location`` object itself. Anything
         else, including a receiver the analysis cannot trace, keeps the generic
         markup reading: a flow reported under a coarse label is still a flow,
@@ -732,8 +732,8 @@ class _Resolver:
         """The class body a field expression's owner resolves to, if it is one.
 
         Only two shapes resolve: ``new S(…)`` in the variable's initializer, and
-        a ternary that picks between constructors. Anything else — a value that
-        came back from a function, a property of something else — is not proven
+        a ternary that picks between constructors. Anything else - a value that
+        came back from a function, a property of something else - is not proven
         to be an instance, and a field read off it is left untainted.
         """
         if node.type == "new_expression":
@@ -815,7 +815,7 @@ class _Resolver:
         flow disappears. Operationally each definition runs the first time its
         guard holds, so the analysis keeps them all and marks the name
         *multi-defined*. A write to such a name is retained, because the
-        analysis cannot prove *which* definition will receive it — the
+        analysis cannot prove *which* definition will receive it - the
         alternative is reporting nothing, which is what the bundle produced.
         """
         if block.parent is not None:
@@ -931,7 +931,7 @@ class _Resolver:
         name_node = _child(node, "name")
         value = _child(node, "value")
         # ``const {hash} = location``: the *object* is the source, so every name
-        # the pattern declares is tainted — including through a rename.
+        # the pattern declares is tainted - including through a rename.
         taint = self.taint_of(value, block) if value is not None else None
         if taint is None and name_node is not None and name_node.type in ("object_pattern", "array_pattern"):
             taint = self._pattern_source(name_node, value, block)
@@ -954,7 +954,7 @@ class _Resolver:
         ``const {hash} = location`` names no property the value expression can
         see, because the *pattern* carries it: the property being read is the
         pattern's, and the object ``location`` is the source. Kinds inside the
-        pattern decide which source that is — ``location.hash`` wants ``hash``,
+        pattern decide which source that is - ``location.hash`` wants ``hash``,
         ``location`` itself resolves to the page URL.
         """
         if value is None or value.type != "identifier":
@@ -1046,7 +1046,7 @@ class _Resolver:
                 self._field_writes.append((right, owner, prop, block.index))
             # A sink is only a sink when the property is written literally, and
             # ``obj[key] = value`` names no property: it is not followed. The
-            # receiver decides which property — a ``src`` set on a created
+            # receiver decides which property - a ``src`` set on a created
             # ``<script>`` or ``<iframe>`` is navigated, not rendered, and a URL
             # payload there has to be a script URL rather than markup.
             if kind != "computed" and taint is not None:
@@ -1284,7 +1284,7 @@ class _Resolver:
                     return self._returns_a_response(_child(fn, "object"))
                 # ``http.get(url)`` / ``api.post(url, body)``: the verb names the
                 # request. A bare ``.get`` on something unrelated is the price
-                # of that — which is why the base has to be request-shaped too.
+                # of that - which is why the base has to be request-shaped too.
                 if prop in _HTTP_VERBS or _is_verb_prefix(prop):
                     # ``http.get`` and ``this.http.get`` name a client alike; the
                     # base is read to its last segment, because ``this.svc`` is a
@@ -1320,8 +1320,8 @@ class _Resolver:
         """Every sink statement in the program that reads ``.prop`` off a field.
 
         Built on first use by one pass over the tree and cached, because the
-        alternative — re-walking the program for each field that becomes
-        tainted — is quadratic on a bundle and took minutes on ``main.js``.
+        alternative - re-walking the program for each field that becomes
+        tainted - is quadratic on a bundle and took minutes on ``main.js``.
         A candidate is a statement that both carries a sink (an assignment to a
         sink property, or a call to a sink method) and mentions the property
         name. Mentioning it is a necessary condition, not a sufficient one:
@@ -1413,7 +1413,7 @@ class _Resolver:
             # engines name one flow one way: ``location.hash`` is
             # ``document.location.hash`` reached through ``document``.
             # The path is read from the right: the head has to be a global, and
-            # the tail has to be ``location`` — ``document.location.hash`` and
+            # the tail has to be ``location`` - ``document.location.hash`` and
             # ``window.location.hash`` both name the one object.
             head, _, tail = base.rpartition(".")
             if _QUALIFIED_SOURCES.get((tail or head, prop)) is not None:
@@ -1452,7 +1452,7 @@ class _Resolver:
                     return None
             # A call yields a value derived from its arguments or from its
             # receiver: ``decode(location.hash)`` keeps the argument's source,
-            # and ``location.hash.slice(1)`` keeps the receiver's — a string
+            # and ``location.hash.slice(1)`` keeps the receiver's - a string
             # method returns a piece of the string it was called on.
             args = _child(node, "arguments")
             if args is not None:
@@ -1512,7 +1512,7 @@ def resolve_scopes(scripts: List[str]) -> List[Block]:
     Scripts are resolved into one program scope, because a page's inline
     ``<script>`` elements share globals: a helper declared in the first and used
     in the second is one symbol. A grammar failure degrades to no blocks rather
-    than raising — a scanner must never die on a page's JavaScript.
+    than raising - a scanner must never die on a page's JavaScript.
     """
     if _LANGUAGE is None or not scripts:
         return []
@@ -1532,7 +1532,7 @@ def resolve_scopes(scripts: List[str]) -> List[Block]:
         # script would otherwise blind the whole page: the analysis answers
         # "no flow" rather than "unknown". Each entry is retried alone, and the
         # ones that parse are analysed together, which is what a page actually
-        # is — several scripts sharing globals.
+        # is - several scripts sharing globals.
         readable = []
         skipped = 0
         for script in scripts:
@@ -1579,7 +1579,7 @@ def _apply_field_writes(resolver: "_Resolver", root: Node, program: Block) -> No
     The write records are walked once, in creation order, which is source
     order: a write can only read a field that an earlier statement set. One
     pass is enough for the ordinary shapes, and it is what keeps a 1.2 MB
-    bundle at seconds — the first version re-walked the whole program on every
+    bundle at seconds - the first version re-walked the whole program on every
     round.
 
     A sink that writes a field recorded nothing while the body was first read,
@@ -1630,8 +1630,8 @@ def _properties_in(node: Node) -> List[str]:
     """Every property name mentioned anywhere inside *node*.
 
     The index keys a sink statement by the property names it reads, so the
-    value node is searched once. Sinks read short expressions — an identifier
-    or a member — so this stays cheap.
+    value node is searched once. Sinks read short expressions - an identifier
+    or a member - so this stays cheap.
     """
     out: List[str] = []
     stack = [node]

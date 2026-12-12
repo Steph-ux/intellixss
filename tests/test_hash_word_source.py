@@ -3,7 +3,7 @@
 ``(r"\\bhash\\b(?!\\s*=)", "location.hash")`` accepted the *word* ``hash``
 anywhere: an object key (``{hash: new Uc}``), a string literal
 (``t[`hash`]``), a method name. On a minified bundle that is enough to bind a
-one-letter variable to ``location.hash`` — ``a=…?`string`:`hash`]:t.map`` —
+one-letter variable to ``location.hash`` - ``a=…?`string`:`hash`]:t.map`` -
 and the name then reaches every sink its window over the file.
 """
 

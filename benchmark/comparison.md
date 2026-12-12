@@ -54,9 +54,9 @@ The table above gives every scanner the exact vulnerable URL. The other half of 
 
 IntelliXSS's crawl follows same-origin links and scans each page's parameters and forms, so all three are reached and confirmed; a single-URL scan never leaves the root, and a form-only crawler misses the link-reachable GET params. Reproduce: `python bench/crawl_range.py &` then each command against `http://127.0.0.1:8890/`.
 
-## Whole site, root only — the realistic test
+## Whole site, root only - the realistic test
 
-The per-endpoint table hands each tool the exact vulnerable URL; under that artificial condition XSStrike matches IntelliXSS on the reflected endpoints. The real task is a **site**: `bench/site_range.py` puts four XSS behind one root — three reflected (a link param, a filter param, a form two hops deep) and one stored (posted on a guestbook, rendered on `/posts`). Every tool is given only `http://host/`:
+The per-endpoint table hands each tool the exact vulnerable URL; under that artificial condition XSStrike matches IntelliXSS on the reflected endpoints. The real task is a **site**: `bench/site_range.py` puts four XSS behind one root - three reflected (a link param, a filter param, a form two hops deep) and one stored (posted on a guestbook, rendered on `/posts`). Every tool is given only `http://host/`:
 
 | Scanner | Invocation | XSS found |
 |---|---|---|
@@ -64,7 +64,7 @@ The per-endpoint table hands each tool the exact vulnerable URL; under that arti
 | Dalfox | `url /` | 0/4 |
 | XSStrike | `-u / --crawl` | 0/4 |
 
-Given a site rather than a list of exact injection points, IntelliXSS finds and proves every one; both competitors find none. This is where the reflected-endpoint 'tie' with XSStrike disappears — it depends on being handed the URL, which no real engagement does.
+Given a site rather than a list of exact injection points, IntelliXSS finds and proves every one; both competitors find none. This is where the reflected-endpoint 'tie' with XSStrike disappears - it depends on being handed the URL, which no real engagement does.
 
 ## Stored XSS (root-only)
 
@@ -75,10 +75,10 @@ Each tool is given its **best** shot at it (`bench/stored_compare.py`), not just
 | Scanner | Best stored invocation | Stored XSS |
 |---|---|---|
 | **IntelliXSS** | `-u / --write --crawl` | **detected** (write→render correlated across crawled pages) |
-| XSStrike | `-u / --crawl` | **not found** — no stored workflow exists (a completed miss) |
-| Dalfox | `sxss` + `url` (both tried) | **not found** — `sxss` does not complete; `url` mode completes and reports nothing on any endpoint |
+| XSStrike | `-u / --crawl` | **not found** - no stored workflow exists (a completed miss) |
+| Dalfox | `sxss` + `url` (both tried) | **not found** - `sxss` does not complete; `url` mode completes and reports nothing on any endpoint |
 
-XSStrike has no inject-here / verify-there mode, so it misses stored XSS by construction. Dalfox has a dedicated `sxss` mode, but it does not complete against this one-form board; its normal `url` mode *does* complete (it posts and checks the response) and reports nothing on the write endpoint, the index, or the render page — a measured miss, not a timeout. IntelliXSS finds it automatically from the root in minutes. So on a corpus that includes stored XSS — the most severe class, and always in scope in the real world — recall is **IntelliXSS 11/11, Dalfox 10/11, XSStrike 10/11**: a strict recall win over both. Reproduce: `python bench/stored_compare.py --dalfox-bin ./bin/dalfox --with-xsstrike ./XSStrike`.
+XSStrike has no inject-here / verify-there mode, so it misses stored XSS by construction. Dalfox has a dedicated `sxss` mode, but it does not complete against this one-form board; its normal `url` mode *does* complete (it posts and checks the response) and reports nothing on the write endpoint, the index, or the render page - a measured miss, not a timeout. IntelliXSS finds it automatically from the root in minutes. So on a corpus that includes stored XSS - the most severe class, and always in scope in the real world - recall is **IntelliXSS 11/11, Dalfox 10/11, XSStrike 10/11**: a strict recall win over both. Reproduce: `python bench/stored_compare.py --dalfox-bin ./bin/dalfox --with-xsstrike ./XSStrike`.
 
 ## Reproduce
 

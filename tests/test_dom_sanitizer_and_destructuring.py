@@ -1,5 +1,5 @@
 """DOM taint: a source wrapped in a sanitizer does not reach a sink (precision),
-and a source read by object-destructuring still does (recall — the tree engine
+and a source read by object-destructuring still does (recall - the tree engine
 sees it where the regex rules name no token)."""
 from intellixss.analysis.static_dom import analyze_dom_flows
 

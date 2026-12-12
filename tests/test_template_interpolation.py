@@ -2,7 +2,7 @@
 
 The template-literal lab writes every ``'`` as ``\\u0027``. Inside a ``${…}``
 interpolation that escape is not re-read as a quote, so ``alert('ixm…')``
-silently never fires — while a call assembled from character codes runs
+silently never fires - while a call assembled from character codes runs
 untouched. Three separate gates each dropped that payload for the same wrong
 reason, so each is pinned here.
 """

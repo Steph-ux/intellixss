@@ -191,8 +191,8 @@ def test_js_in_attr_encoded_markup_breakout_is_not_effective():
 
 
 def test_js_in_attr_still_detects_real_page_level_markup():
-    """When the handler really breaks — both the JS string *and* the attribute
-    are closed — the payload sits outside the tag and confirms."""
+    """When the handler really breaks - both the JS string *and* the attribute
+    are closed - the payload sits outside the tag and confirms."""
     payload = "1' onload='alert(1)'><svg/onload=alert(1)>"
     body = (
         '<img src="x.jpg" onload="startTimer('
@@ -230,7 +230,7 @@ def test_quoted_attr_breakout_is_xss():
 
 def test_ambient_img_does_not_confirm_svg_payload():
     """
-    Page already has <img> and words svg/onload/alert — must NOT confirm
+    Page already has <img> and words svg/onload/alert - must NOT confirm
     payload <svg/onload=alert(1)> unless that payload's tag is reflected raw.
     """
     payload = "<svg/onload=alert(1)>"

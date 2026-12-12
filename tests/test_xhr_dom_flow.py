@@ -2,7 +2,7 @@
 
 A page can hand the query string to ``XMLHttpRequest`` and eval the response.
 The source and the sink then live in different statements, and the body the
-executor sees is a *JSON document* that embeds the value in a string — so the
+executor sees is a *JSON document* that embeds the value in a string - so the
 usual payloads are inert even though the page is vulnerable.
 """
 

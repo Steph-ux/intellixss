@@ -34,7 +34,7 @@ above describes the older tree. The two static-only labs are
 
 * A navigation costs one slot, charged where it is spent, never at the call
   site.
-* A seeded flow — a source the page itself reads, whose sink is already named —
+* A seeded flow - a source the page itself reads, whose sink is already named -
   declares its navigation before confirming
   (`BrowserConfirmer.note_seeded_pending`), so a route guess cannot take the
   slot first.
@@ -50,7 +50,7 @@ above describes the older tree. The two static-only labs are
 
 * A read-only scan is the default. The refusal lives in `HttpClient.request`,
   the single point every request passes, so a new plugin cannot bypass it. A
-  refused write returns `(0, "", {}, url)` — the shape of a network error — so
+  refused write returns `(0, "", {}, url)` - the shape of a network error - so
   no caller can mistake it for a success.
 * A writing scan registers every record it creates *when it creates it*, builds
   the delete URL only from an identifier or `Location` header the target itself
@@ -91,12 +91,12 @@ regex analyser's answer is what the scanner uses there today.
 
 An event-handler payload (`<svg onload=alert('ixm…')>`) is parsed into the DOM,
 so its `on…` attribute carries the marker whether or not the handler ran. The
-confirmer had a shortcut that read execution from the attribute's *presence* —
+confirmer had a shortcut that read execution from the attribute's *presence* -
 but that is the payload's source, not proof it executed. Under
 `script-src 'none'` the handler never runs (verified in a real browser), yet
 the shortcut reported `CONFIRMED`. Removed: execution is now credited only from
-a signal the handler emits — a dialog, the console marker, or an off-origin
-request — so a CSP-blocked reflection is reported at reflection confidence, not
+a signal the handler emits - a dialog, the console marker, or an off-origin
+request - so a CSP-blocked reflection is reported at reflection confidence, not
 confirmed (`tests/test_confirm_csp.py`). This was the worst class of error for
 an evidence-based scanner and it is gone.
 
@@ -104,10 +104,10 @@ an evidence-based scanner and it is gone.
 execution (a tag's script, an event handler, a `javascript:` URL). When the
 finding's own page is served with a strict CSP that blocks those, the
 reflection is not exploitable as it stands, so it is reclassified from a
-reported vulnerability to a CSP-blocked lead in `diagnoses` — never silently
+reported vulnerability to a CSP-blocked lead in `diagnoses` - never silently
 dropped. The CSP is read per finding from its own page, so a finding on a page
 without CSP is untouched, and a browser-confirmed finding is kept always (if it
-ran under the CSP, the policy was bypassed — a real finding). This is precision
+ran under the CSP, the policy was bypassed - a real finding). This is precision
 a character-survival scanner with no CSP awareness cannot match: against the
 same strict-CSP reflection, XSStrike reports `Efficiency: 100` (a false
 positive), IntelliXSS reports a blocked lead. See
@@ -124,8 +124,8 @@ positive), IntelliXSS reports a blocked lead. See
 * A record whose create response names no identifier cannot be removed
   automatically; it is listed in the report for the operator.
 * The stored pass is opened for `POST` targets only. A handler that stores on
-  `PUT` and has no form on its page — `PUT /rest/products/1/reviews` on the
-  Juice Shop — is measured as a reflection, so the sink it feeds is reported as
+  `PUT` and has no form on its page - `PUT /rest/products/1/reviews` on the
+  Juice Shop - is measured as a reflection, so the sink it feeds is reported as
   a lead. The stored plugin itself writes the method it is given
   (`tests/test_stored_refused_field.py`); the gate is the orchestrator's call
   site.
@@ -144,7 +144,7 @@ positive), IntelliXSS reports a blocked lead. See
   The finding is never dressed up as confirmed. Making confirmation robust to a
   pre-polluted render page (isolate the probe's own record) is the open part.
 
-## 5. Second audit (subagent-driven) — precision and coverage
+## 5. Second audit (subagent-driven) - precision and coverage
 
 A follow-up audit ran three read-only reviewers in parallel (reflected-XSS
 engine, DOM/JS taint, discovery/plugins) against purpose-built local ranges.
@@ -161,7 +161,7 @@ endpoints) scanned by IntelliXSS end-to-end with the browser.
   `;alert`) was graded vulnerable. These contexts are now judged by a breakout
   oracle that verifies the breakout delimiter survived *raw*, and that the
   delimiter *matches the string's own quote* (a `'` cannot close a `"` string).
-  New controls: `trap_js_slash_escaped`, `trap_js_escaped` — both clean now.
+  New controls: `trap_js_slash_escaped`, `trap_js_escaped` - both clean now.
   (`intellixss/analysis/reflection.py`,
   `tests/test_js_context_breakout_precision.py`.)
 * **Raw-text elements other than textarea/title were mis-classified as JS.**
@@ -189,7 +189,7 @@ endpoints) scanned by IntelliXSS end-to-end with the browser.
   `analyze_dom_flows` returned `[]` and dropped the flow the tree engine had
   already found. Fixed. (`static_dom.py`.)
 * **New vulnerable raw-text vectors** `</xmp>…`, `</noscript>…` are generated
-  and confirmed (`reflect_xmp`, `reflect_noscript_vuln` — both CONFIRMED).
+  and confirmed (`reflect_xmp`, `reflect_noscript_vuln` - both CONFIRMED).
 * **DOM sources/sinks widened** to `location.pathname`, `document.cookie`,
   `DOMParser.parseFromString`, `Range.createContextualFragment`,
   `Element.setHTMLUnsafe`. (`js_scope.py`, `static_dom.py`,

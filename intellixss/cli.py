@@ -1,4 +1,4 @@
-"""CLI entry for IntelliXSS — rich, readable, scriptable.
+"""CLI entry for IntelliXSS - rich, readable, scriptable.
 
 Design goals
 ------------
@@ -66,7 +66,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="intellixss",
         description=(
-            f"IntelliXSS v{__version__} — HTML5-aware XSS scanner. "
+            f"IntelliXSS v{__version__} - HTML5-aware XSS scanner. "
             "Context detection, marker-causal browser confirmation, "
             "stored/JSON/GraphQL/upload plugins, encoding escalation."
         ),
@@ -101,7 +101,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help=(
             "Stream one compact JSON object per finding to stdout as each URL "
-            "completes (line-delimited) — for recon pipelines"
+            "completes (line-delimited) - for recon pipelines"
         ),
     )
 
@@ -141,6 +141,11 @@ def build_parser() -> argparse.ArgumentParser:
     scan.add_argument("-v", "--verbose", action="store_true", help="Debug output")
     scan.add_argument("-s", "--silent", action="store_true", help="Only findings")
     scan.add_argument(
+        "--no-detail",
+        action="store_true",
+        help="Console: summary and findings table only, no per-finding panels",
+    )
+    scan.add_argument(
         "--browser", dest="use_browser", action="store_true", default=True
     )
     scan.add_argument(
@@ -176,7 +181,7 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Out-of-band (blind) XSS: deliver beacon payloads to an operator "
             "collaborator host (interactsh/OAST, XSS Hunter, Burp). Delivered, "
-            "not confirmed — watch your listener for the ixm... marker"
+            "not confirmed - watch your listener for the ixm... marker"
         ),
     )
     scan.add_argument(
@@ -264,11 +269,11 @@ def render_summary(result: ScanResult, console: "Console") -> None:
 
     head = Text(f"{total} finding(s)", style="bold")
     if confirmed:
-        head.append(f" — {confirmed} browser-confirmed", style="bold green")
+        head.append(f" - {confirmed} browser-confirmed", style="bold green")
     else:
         # Every finding below is a lead. Saying it in the headline keeps the
         # count from being read as proof.
-        head.append(" — none browser-confirmed (leads only)", style="bold yellow")
+        head.append(" - none browser-confirmed (leads only)", style="bold yellow")
     if result.max_severity:
         head.append("   max ")
         head.append(
@@ -293,7 +298,12 @@ def render_summary(result: ScanResult, console: "Console") -> None:
     console.print(Panel(body, title=head, border_style="green"))
 
 
-def render_findings(result: ScanResult, console: "Console", verbose: bool = False) -> None:
+def render_findings(
+    result: ScanResult,
+    console: "Console",
+    verbose: bool = False,
+    show_detail: bool = True,
+) -> None:
     if not result.findings:
         return
 
@@ -339,10 +349,11 @@ def render_findings(result: ScanResult, console: "Console", verbose: bool = Fals
         )
     console.print(table)
 
-    # Detail blocks (payload + evidence + remediation) — what an operator needs
-    console.print()
-    for i, f in enumerate(ordered, 1):
-        console.print(_detail_panel(i, f, verbose))
+    # Detail blocks (payload + evidence + remediation) - what an operator needs
+    if show_detail:
+        console.print()
+        for i, f in enumerate(ordered, 1):
+            console.print(_detail_panel(i, f, verbose))
 
     if not any(f.browser_confirmed for f in ordered):
         console.print(
@@ -352,7 +363,7 @@ def render_findings(result: ScanResult, console: "Console", verbose: bool = Fals
         )
         if not any(f.method.upper() == "GET" for f in ordered):
             console.print(
-                "[dim]Non-GET findings cannot be replayed by navigation — POST "
+                "[dim]Non-GET findings cannot be replayed by navigation - POST "
                 "payloads are recorded without browser proof.[/dim]"
             )
 
@@ -514,14 +525,14 @@ def render_cleanup(result: ScanResult, console: "Console") -> None:
     if summary["uncleanable"] or summary["removed"] < summary["records"]:
         console.print(
             f"  {summary['records']} record(s) written, {summary['removed']} removed, "
-            f"{summary['records'] - summary['removed']} left on the target — "
+            f"{summary['records'] - summary['removed']} left on the target - "
             "remove them by hand from the surfaces listed above.",
             style="yellow",
         )
 
 
 def render_blind(result: ScanResult, console: "Console") -> None:
-    """Out-of-band beacons this scan delivered — explicitly unconfirmed.
+    """Out-of-band beacons this scan delivered - explicitly unconfirmed.
 
     A blind payload fires where the scanner never looks, so these are not
     findings: they are deliveries. The operator watches their collaborator for
@@ -530,7 +541,7 @@ def render_blind(result: ScanResult, console: "Console") -> None:
     if not result.blind_deliveries:
         return
     table = Table(
-        title="Blind payloads delivered (UNCONFIRMED — watch your OOB listener)",
+        title="Blind payloads delivered (UNCONFIRMED - watch your OOB listener)",
         title_style="bold yellow",
         header_style="bold cyan",
         expand=True,
@@ -560,7 +571,7 @@ def jsonl_lines(result: ScanResult) -> List[dict]:
     """Compact, line-delimited records for one scanned URL.
 
     One object per finding, highest severity first, plus one per blind delivery
-    — each tagged with ``kind`` so a pipeline can tell a confirmed/reflected
+    - each tagged with ``kind`` so a pipeline can tell a confirmed/reflected
     finding from an unconfirmed out-of-band delivery. Flat and compact on
     purpose: these are meant to be ``grep``/``jq``'d a line at a time, streamed
     as each URL finishes rather than buffered into one document.
@@ -632,7 +643,7 @@ def render_plain(result: ScanResult) -> None:
         print(f"    repro:   {reproduce_command(f)}")
     if result.blind_deliveries:
         print(
-            f"\n--- blind payloads delivered (UNCONFIRMED — watch your OOB "
+            f"\n--- blind payloads delivered (UNCONFIRMED - watch your OOB "
             f"listener): {len(result.blind_deliveries)} ---"
         )
         for d in result.blind_deliveries:
@@ -662,7 +673,9 @@ async def _run_one(url: str, cfg: Config, quiet: bool) -> tuple[ScanResult, int]
             console = _console()
             console.print()
             render_summary(result, console)
-            render_findings(result, console, verbose=cfg.verbose)
+            render_findings(
+                result, console, verbose=cfg.verbose, show_detail=not cfg.no_detail
+            )
             render_cleanup(result, console)
             render_blind(result, console)
             render_diagnoses(result, console)
@@ -685,7 +698,7 @@ async def _run_one(url: str, cfg: Config, quiet: bool) -> tuple[ScanResult, int]
 
     rc = 0
     if result.findings:
-        rc = 1  # findings found — useful exit code for CI
+        rc = 1  # findings found - useful exit code for CI
     elif result.errors and result.targets_tested == 0:
         rc = 2  # could not scan
     return result, rc
@@ -743,8 +756,8 @@ _BENIGN_ORPHAN_FUTURE_MARKERS = (
 def _is_benign_orphan_future(message: str, exc: Optional[BaseException]) -> bool:
     """True for asyncio's "Future exception was never retrieved" nav noise.
 
-    Only that exact benign case — a leaked Playwright navigation future from a
-    cancelled probe — is matched; every other loop exception is left alone so a
+    Only that exact benign case - a leaked Playwright navigation future from a
+    cancelled probe - is matched; every other loop exception is left alone so a
     real failure still surfaces.
     """
     if message != "Future exception was never retrieved":
@@ -797,7 +810,7 @@ async def async_main(argv: Optional[List[str]] = None) -> int:
     # Stdin: either asked for explicitly (``--pipe`` / ``-l -``) or detected
     # because stdin is a pipe and no target was named on the command line. The
     # auto-detect is what lets ``cat urls.txt | intellixss`` work with no flag,
-    # the way a recon pipeline expects — but only when nothing else gave a URL,
+    # the way a recon pipeline expects - but only when nothing else gave a URL,
     # so an interactive run with no args still prints help instead of blocking
     # on a read.
     want_stdin = args.pipe or args.list == "-"
@@ -840,6 +853,7 @@ async def async_main(argv: Optional[List[str]] = None) -> int:
         # scanner's own progress log writes to stdout too, so it has to be
         # silenced here, not only at render time.
         silent=args.silent or args.json or args.jsonl,
+        no_detail=args.no_detail,
         timeout=args.timeout,
         max_payloads_per_param=args.max_payloads,
         output=args.output,

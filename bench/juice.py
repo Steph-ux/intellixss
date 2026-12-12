@@ -12,8 +12,8 @@ with ``--base``. Nothing is tuned per surface: each one is scanned with the
 stock configuration, and the score is read from what the scanner reported.
 
 Scoring is against ``data/static/challenges.yml``, not the Score Board. The
-Score Board counts *solving the room* — buying a product, guessing a password,
-placing a forged review — which no XSS scanner does. The bench counts the
+Score Board counts *solving the room* - buying a product, guessing a password,
+placing a forged review - which no XSS scanner does. The bench counts the
 challenges whose category is ``XSS``: nine of them in Juice Shop 20.3.0.
 """
 from __future__ import annotations
@@ -120,7 +120,7 @@ CHALLENGES = [
 ]
 
 # Surfaces scanned, in the order of the reference the report renders. ``page``
-# is what the scanner is *pointed at* — always a page, never the endpoint — so
+# is what the scanner is *pointed at* - always a page, never the endpoint - so
 # the discovery pass has a bundle to read and finds the write sink on its own.
 # ``endpoint`` + ``field`` are the ground truth the report checks the result
 # against, and what ``reproduce`` replays.
@@ -238,8 +238,8 @@ def request(
 ) -> tuple[int, str, str]:
     """(status, body, headers) for one request. HTTP errors are returned, not raised.
 
-    *form* sends the body as ``application/x-www-form-urlencoded`` — the shape a
-    server-rendered HTML form posts — and carries the bearer token as the
+    *form* sends the body as ``application/x-www-form-urlencoded`` - the shape a
+    server-rendered HTML form posts - and carries the bearer token as the
     session cookie too, because that is how a server-rendered page reads an
     identity: a cookie only. A bearer header alone is not a session there.
     """
@@ -364,7 +364,7 @@ async def scan_surface(
     # The bench measures XSS, and every stored sink on the shop is reached by a
     # write. ``writes`` is part of the stock configuration the harness runs: a
     # read-only scan is the default for a live target, and on the shop it drops
-    # the very targets — a profile update, a review, a complaint — the surfaces
+    # the very targets - a profile update, a review, a complaint - the surfaces
     # exist to exercise. The shop is a disposable instance reset between runs.
     cfg = Config(guess_params=True, use_browser=browser, writes=True)
     auth = AuthConfig()
@@ -374,7 +374,7 @@ async def scan_surface(
         # a scan of that form sees it as a logged-in user does.
         auth.bearer = token
     if account:
-        # A surface may need its own identity — an account whose stored record
+        # A surface may need its own identity - an account whose stored record
         # carries the payload. This is the account the harness registered, not
         # a credential it injected into the database.
         auth.bearer = account.get("token") or auth.bearer
@@ -416,7 +416,7 @@ async def scan_surface(
         await s.browser.stop()
     # One row per sink: a browser-confirmed payload supersedes the reflection
     # lead for the same parameter and context. The endpoint is part of the
-    # identity — ``message`` on the review API and ``message`` on the complaint
+    # identity - ``message`` on the review API and ``message`` on the complaint
     # API are two different sinks, and keying on the parameter alone let the
     # first one hide the second.
     best: dict = {}
@@ -612,7 +612,7 @@ def _on_sink(surface: dict, finding: dict) -> bool:
         if fragment_path.rstrip("/") != route.rstrip("/"):
             return False
     # A finding is credited to a surface only for the field that surface is
-    # about — or for the browser-owned source it names, which is a source and
+    # about - or for the browser-owned source it names, which is a source and
     # not a parameter of the endpoint. Every other field of the same handler
     # belongs to some other sink.
     field = (surface or {}).get("field") or ""
@@ -662,7 +662,7 @@ def write_report(rows: list, version: str, base: str) -> Path:
         """A browser finding whose value was also seen reaching the server.
 
         The browser is the only oracle for a DOM sink, but a payload with no
-        wire proof describes a scan the harness invented — a route nothing
+        wire proof describes a scan the harness invented - a route nothing
         routes to, a request nothing makes. ``replay`` is absent when the run
         was made with ``--no-replay``; an explicit abstention is what refuses.
         """
@@ -868,7 +868,7 @@ def write_report(rows: list, version: str, base: str) -> Path:
         "A record the page keeps and renders as text: the value is stored and "
         "comes back, and the page gives nothing in it a chance to run. It is "
         "replayed the same way a confirmed finding is, so the row says whether "
-        "the wire agrees — a record the replay cannot reproduce was not one."
+        "the wire agrees - a record the replay cannot reproduce was not one."
     )
     add("")
     for row in rows:

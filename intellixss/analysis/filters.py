@@ -188,7 +188,7 @@ def classify_filters(
 
     if status == 429:
         diagnosis.reason = BlockReason.RATE_LIMITED
-        diagnosis.detail = "HTTP 429 — rate limited; lower -r or wait"
+        diagnosis.detail = "HTTP 429 - rate limited; lower -r or wait"
         diagnosis.suggestion = "Reduce request rate (-r 1) or resume later"
         return _unique(filters) or [FilterType.WAF_GENERIC], diagnosis
 
@@ -241,7 +241,7 @@ def classify_filters(
             filters.append(FilterType.NO_FILTER)
         elif _marker_survives_escaped(marker, body):
             # The marker is present but the page inserted its own escape
-            # characters inside it — a quote in the payload became ``\'``. The
+            # characters inside it - a quote in the payload became ``\'``. The
             # identifier the payload carries is still there, so this is a
             # reflection, not an absence: treating it as missing would drop the
             # very payload that survives the escaping.
@@ -254,7 +254,7 @@ def classify_filters(
             diagnosis.suggestion = "Try other parameters or an API/JSON endpoint"
         return _unique(filters) or [FilterType.UNKNOWN], diagnosis
 
-    # Marker reflects — check payload-specific filters.
+    # Marker reflects - check payload-specific filters.
     payload = original_payload or marker
     payload_l = payload.lower()
 
@@ -313,10 +313,10 @@ def _url_encoded_forms(marker: str) -> List[str]:
 def _waf_hint(name: str) -> str:
     hints = {
         "cloudflare": "Try --waf Playbook: encoded eval + mXSS vectors",
-        "sucuri": "Sucuri blocks keywords — rely on eval(atob()) payloads",
-        "modsecurity": "CRS ruleset — target the eval(atob()) profile",
+        "sucuri": "Sucuri blocks keywords - rely on eval(atob()) payloads",
+        "modsecurity": "CRS ruleset - target the eval(atob()) profile",
         "akamai": "Akamai is strict on <script; prefer svg/img handlers",
-        "f5": "F5 blocks naive tags — use attribute/newline tricks",
+        "f5": "F5 blocks naive tags - use attribute/newline tricks",
     }
     return hints.get((name or "").lower(), "Escalate to encoding layers (--encodings)")
 

@@ -4,7 +4,7 @@
 profile page and in every page header, so it is stored content in exactly the
 sense a comment is. It was missing from the list of field names the stored pass
 follows, which made the pass skip a form whose only stored field is the
-username — the write happens, the page renders the record, and nothing looks.
+username - the write happens, the page renders the record, and nothing looks.
 """
 
 from intellixss.plugins.stored_xss import STORE_FIELDS

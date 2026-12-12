@@ -1,6 +1,6 @@
 """Unified realistic site for the root-only "whole site" benchmark.
 
-One root, several XSS behind it — the real task a scanner faces when handed a
+One root, several XSS behind it - the real task a scanner faces when handed a
 URL rather than a list of exact injection points:
 
   /search?q=            reflected, param revealed by a link on /about

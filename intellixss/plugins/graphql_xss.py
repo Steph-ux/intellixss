@@ -1,4 +1,4 @@
-"""GraphQL XSS — introspection + common mutations + operationName reflection."""
+"""GraphQL XSS - introspection + common mutations + operationName reflection."""
 
 from __future__ import annotations
 
@@ -138,7 +138,7 @@ async def scan_graphql_xss(
                     stored = True
                     fin = fin2 or base_url
             if not ok:
-                # invalid mutation is common — stop this mut after first try pattern
+                # invalid mutation is common - stop this mut after first try pattern
                 break
             finding = XSSFinding(
                 url=fin or endpoint,
@@ -158,7 +158,7 @@ async def scan_graphql_xss(
             findings.append(finding)
             log(f"    [VULN] GraphQL {mut}.{field}", "vuln")
             # One confirmed payload is enough for *this* mutation, but a GraphQL
-            # API exposes many — keep scanning the rest instead of returning on
+            # API exposes many - keep scanning the rest instead of returning on
             # the first hit (the same early-exit the stored pass already fixed).
             break
     return findings

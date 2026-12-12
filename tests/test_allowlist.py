@@ -1,6 +1,6 @@
 """Allowlist discovery: ask the target which markup it accepts, then use it.
 
-The generator's payload bank covers two worlds — everything reflects, or
+The generator's payload bank covers two worlds - everything reflects, or
 characters are encoded. A filter that keeps ``<math>`` while dropping ``<img>``
 and its whole event-handler blocklist is neither, and no fixed payload can be
 right about it. These tests pin the learning step: tags are probed one by one
@@ -88,7 +88,7 @@ def test_payload_uses_the_learned_pair_not_a_fixed_one():
     payloads = _allowlist_payloads("xss", "onbeforetoggle", "ixm0a1b2c3d", _ctx())
     assert payloads, "no payload built for a learned pair"
     assert any("onbeforetoggle" in p for p in payloads)
-    assert all("ixm0a1b2c3d" in p for p in payloads), "marker missing — unverifiable"
+    assert all("ixm0a1b2c3d" in p for p in payloads), "marker missing - unverifiable"
     # A popover handler runs only while the element is being shown, so at
     # least one candidate has to make it a popover or the handler is dead code.
     assert any("popover" in p for p in payloads[:3])

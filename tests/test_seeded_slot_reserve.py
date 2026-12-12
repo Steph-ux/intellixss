@@ -1,8 +1,8 @@
 """A probe may not take a slot a seeded flow is already waiting for.
 
 The measurement: on the Juice Shop account page the browser budget of the host
-was spent as ``route=8`` out of twelve, and ``last-login-ip`` — a flow whose
-source is ``localStorage``, with its sink already named — ended as a lead
+was spent as ``route=8`` out of twelve, and ``last-login-ip`` - a flow whose
+source is ``localStorage``, with its sink already named - ended as a lead
 instead of a confirmation. The regex analyser found the flow; the browser had
 no navigation left to prove it.
 
@@ -15,7 +15,7 @@ them.
 The rule this file pins: the reserve a probe must respect is derived from the
 number of seeded flows still to confirm, not from a constant. A host with three
 seeded flows queued keeps three navigations, and a probe that would eat into
-them is refused — deterministically, before it spends anything.
+them is refused - deterministically, before it spends anything.
 """
 
 from intellixss.config import Config

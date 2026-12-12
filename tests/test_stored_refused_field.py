@@ -28,7 +28,7 @@ class _Site:
     *keeps* is what the handler does with an accepted value:
 
     - ``"kept"``: the record is stored and rendered on the page.
-    - ``"dropped"``: the handler answers ``200`` and the page shows nothing —
+    - ``"dropped"``: the handler answers ``200`` and the page shows nothing -
       the endpoint accepted a body it never stored.
     - ``"refused"``: the handler rejects the field outright, with ``400``.
     """
@@ -139,7 +139,7 @@ def test_a_write_that_keeps_nothing_is_answered_by_its_canary_alone():
     """A page that shows the canary once and then drops it is not a record.
 
     The form posts to the page that renders it, so the write is read straight
-    from the handler's response — and a listing that renders the submitted
+    from the handler's response - and a listing that renders the submitted
     value looks exactly like a stored record until it is read again. Reading it
     again with nothing written in between is the only thing that separates the
     two, and it is the difference between measuring six payloads against a real

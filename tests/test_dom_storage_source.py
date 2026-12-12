@@ -3,7 +3,7 @@
 A page that decodes a value out of ``localStorage`` into ``innerHTML`` is a DOM
 sink with a browser-owned source, exactly like ``window.name``: nothing in the
 URL reaches it. The finding therefore has to carry a seed the confirmer plants
-in storage before the page's first script runs — after ``goto()`` is too late,
+in storage before the page's first script runs - after ``goto()`` is too late,
 because an SPA router reads its token synchronously and renders nothing when it
 is missing.
 """

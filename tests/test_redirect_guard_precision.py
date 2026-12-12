@@ -5,7 +5,7 @@ from intellixss.plugins import redirect_xss
 
 
 class TextEchoClient:
-    """Reflects the attacker value only as inert body text — never navigable."""
+    """Reflects the attacker value only as inert body text - never navigable."""
     async def request(self, method, url, **_kw):
         from urllib.parse import parse_qs, urlparse
         q = parse_qs(urlparse(url).query)
@@ -15,7 +15,7 @@ class TextEchoClient:
 
 
 class NavEchoClient:
-    """Reflects the marked javascript: value into an href — a real sink."""
+    """Reflects the marked javascript: value into an href - a real sink."""
     async def request(self, method, url, **_kw):
         from urllib.parse import parse_qs, urlparse
         q = parse_qs(urlparse(url).query)

@@ -1,8 +1,8 @@
 """The stored pass must reach write targets the per-target pass cannot.
 
 A form is a ``POST``: the reflected pass drives it on the page that carries it.
-An API is not a form — ``PUT /rest/products/1/reviews`` stores a record from a
-bundle-discovered call and has no page to drive — so it is only reachable from
+An API is not a form - ``PUT /rest/products/1/reviews`` stores a record from a
+bundle-discovered call and has no page to drive - so it is only reachable from
 the stored pass. That pass used to return as soon as *any* stored finding
 existed, which meant one form sink hid every API sink behind it.
 """

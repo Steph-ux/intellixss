@@ -3,7 +3,7 @@
 The scanner confirms sinks in the order the scan reaches them, and the browser
 budget per host is small on purpose. A bundle can name a dozen hash routes ahead
 of the sink that was actually written and read back, so the speculative probes
-have to leave part of the host for the evidence that follows — but leaving *all*
+have to leave part of the host for the evidence that follows - but leaving *all*
 of it means the guesses never run and a route that would have fired is refused
 for nothing.
 
@@ -45,8 +45,8 @@ class _FakeBrowser:
 
     async def confirm(self, url, speculative=False, kind="", **kwargs):
         # One navigation, one slot: the slot is charged here and nowhere else.
-        # The browser is given the reserve the probe arranged — the same number
-        # the probe asked ``can_spend`` with — so a probe that navigates when it
+        # The browser is given the reserve the probe arranged - the same number
+        # the probe asked ``can_spend`` with - so a probe that navigates when it
         # should have stopped is caught, rather than being saved by a floor the
         # browser picked for itself.
         self.speculative_flags.append(speculative)

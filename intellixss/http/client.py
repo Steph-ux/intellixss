@@ -14,7 +14,7 @@ import aiohttp
 from intellixss.config import Config
 from intellixss import encode as encode_mod
 
-# Statuses worth retrying (transient) — NOT 5xx produced by our payload.
+# Statuses worth retrying (transient) - NOT 5xx produced by our payload.
 _TRANSIENT = {429, 502, 503, 504}
 # Statuses that signal "slow down"
 _BACKOFF = {429, 503}
@@ -188,8 +188,8 @@ class HttpClient:
         for writes. The gate sits here, in the one place every request passes
         through, because a plugin that forgot to check a flag is exactly how the
         scanner came to post records on scans nobody asked to be destructive.
-        The refusal is reported as (0, "", {}, url) — the same shape as a
-        network error — so a caller that does not check cannot mistake it for a
+        The refusal is reported as (0, "", {}, url) - the same shape as a
+        network error - so a caller that does not check cannot mistake it for a
         successful write and report a stored finding from it.
         """
         assert self._session is not None

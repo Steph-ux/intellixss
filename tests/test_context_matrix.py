@@ -1,4 +1,4 @@
-"""Context detection matrix — HTML5 state machine vs adversarial inputs."""
+"""Context detection matrix - HTML5 state machine vs adversarial inputs."""
 
 from intellixss.analysis.context import analyze_marker, detect_context, find_all
 from intellixss.models import InjectionContext
@@ -124,7 +124,7 @@ def test_multiline_attribute():
 
 
 def test_best_occurrence_wins():
-    """Same marker echoed in text and JS — the JS one is reported."""
+    """Same marker echoed in text and JS - the JS one is reported."""
     html = '<p>MARK</p><script>var q = "MARK";</script>'
     assert _ctx(html) == "js_string_double"
 

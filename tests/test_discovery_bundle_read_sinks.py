@@ -1,6 +1,6 @@
 """An SPA defines its parameters only in the external bundle. Discovery must
 mine the fetched bundle for read-side surface (client-read URL params and GET
-endpoints), not just the inline HTML — otherwise the whole surface is invisible.
+endpoints), not just the inline HTML - otherwise the whole surface is invisible.
 """
 import asyncio
 import threading

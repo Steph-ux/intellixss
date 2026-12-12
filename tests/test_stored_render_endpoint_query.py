@@ -1,7 +1,7 @@
 """An endpoint the page names is read with the query it was asked for.
 
-A comment thread is not in the document: the shell names its endpoint —
-``loadComments('/post/comment')`` — and the script asks for the article's
+A comment thread is not in the document: the shell names its endpoint -
+``loadComments('/post/comment')`` - and the script asks for the article's
 records. Reading that endpoint without the article id returns 404, the record
 looks like it was never stored, and a stored XSS that is on the page is reported
 as absent.

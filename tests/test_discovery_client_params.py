@@ -3,7 +3,7 @@
 A page can read ``storeId`` straight out of ``URLSearchParams`` and never put it
 in an ``href``. A link-only crawl then reports the page as having nothing to
 inject into, while the page is in fact reading a parameter the attacker
-controls — and passing it to ``document.write``.
+controls - and passing it to ``document.write``.
 """
 
 from intellixss.discovery.targets import _detect_client_query_params

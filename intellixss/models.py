@@ -25,7 +25,7 @@ class InjectionContext(str, Enum):
     TEXTAREA = "textarea"
     TITLE = "title"
     # Other raw-text elements: content is literal text until the close tag, so a
-    # payload is live only once it closes the element and opens real markup —
+    # payload is live only once it closes the element and opens real markup -
     # the same rule as textarea, with a different closing token per element.
     RAWTEXT_XMP = "rawtext_xmp"
     RAWTEXT_IFRAME = "rawtext_iframe"
@@ -426,7 +426,7 @@ class ScanTarget:
 
 @dataclass
 class ProbeOutcome:
-    """Outcome of one payload attempt — success or structured block info."""
+    """Outcome of one payload attempt - success or structured block info."""
 
     success: bool
     payload: str
@@ -499,7 +499,7 @@ class ScanResult:
     cleanup: List[Dict[str, Any]] = field(default_factory=list)
     # Blind / out-of-band beacon payloads delivered to injection points. Each
     # entry names the point and the correlation marker; none is a confirmed
-    # finding — execution happens out of band, where the operator's collaborator
+    # finding - execution happens out of band, where the operator's collaborator
     # observes it. Empty unless ``--blind`` was given.
     blind_deliveries: List[Dict[str, Any]] = field(default_factory=list)
 

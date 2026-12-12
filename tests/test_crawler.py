@@ -1,7 +1,7 @@
 """--crawl follows same-origin links and scans each page's own inputs.
 
 Given only a site root, the default path-scoped discovery sees the seed's forms
-and the links that already carry a query — not a form or a ``?q=`` that lives on
+and the links that already carry a query - not a form or a ``?q=`` that lives on
 a page reachable only by following a link. The crawl closes that: it fetches the
 linked pages and extracts their inputs too. This is the coverage a one-URL scan
 never reaches.

@@ -56,7 +56,7 @@ def _finding_block(i: int, f: "XSSFinding") -> str:
     cvss = f.cvss
     sev = f.severity.value
     vclass = _VERIFIED_CLASS.get(f.verified_label, "")
-    bypass = ", ".join(x.label for x in f.filters_bypassed) or "—"
+    bypass = ", ".join(x.label for x in f.filters_bypassed) or "-"
     marker = f"<div class='kv'><span>Marker</span><code>{html.escape(f.marker)}</code></div>" if f.marker else ""
     trigger = f"<div class='kv'><span>Trigger</span><code>{html.escape(f.trigger)}</code></div>" if f.trigger else ""
     waf = f"<div class='kv'><span>WAF</span><code>{html.escape(f.waf)}</code></div>" if f.waf else ""
@@ -90,7 +90,7 @@ def _cleanup_rows(rows: List) -> str:
     left for someone to find on the target by accident.
     """
     if not rows:
-        return "<p class='empty'>None — this scan wrote nothing to the target.</p>"
+        return "<p class='empty'>None - this scan wrote nothing to the target.</p>"
     body = []
     for row in rows:
         removed = bool(row.get("removed"))
@@ -197,7 +197,7 @@ def write_html_report(result: "ScanResult", path: str, version: str = "3.3.0") -
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
-  <title>IntelliXSS — {html.escape(result.target_url)}</title>
+  <title>IntelliXSS - {html.escape(result.target_url)}</title>
   <style>
     :root {{ --bg:#0b1020; --card:#141b2d; --text:#e8eefc; --muted:#9aa8c7;
              --ok:#3ddc97; --warn:#f0c14b; --accent:#6ea8fe; --border:#243049;
@@ -297,7 +297,7 @@ def write_html_report(result: "ScanResult", path: str, version: str = "3.3.0") -
     }
 
     <footer>
-      IntelliXSS — authorized testing only. CONFIRMED means a headless browser
+      IntelliXSS - authorized testing only. CONFIRMED means a headless browser
       observed execution proving the injected marker; REFLECTED means structural
       HTML/JS evidence survived but execution was not replayed; STATIC means
       source→sink analysis only.

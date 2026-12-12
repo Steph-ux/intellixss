@@ -7,8 +7,8 @@ different method::
         this.userData = t.userData, window.open()?.document.write(this.userData)
     }}) } }
 
-The block structure was already right — the writer is a callback inside a
-method inside a class — but the taint died at ``this.userData``: a member
+The block structure was already right - the writer is a callback inside a
+method inside a class - but the taint died at ``this.userData``: a member
 expression took its taint from its *object*, and ``this`` is nobody's source.
 On the real Juice Shop bundle this is why both engines reported nothing for the
 one ``document.write`` the application actually performs.
@@ -19,7 +19,7 @@ These tests pin the rules of the fix:
   same class, through ``this`` or through an instance of it;
 * a field is scoped to *its* class: two classes that both declare ``userData``
   are two fields, and taint in one never leaks into the other;
-* a field written from an untainted value stays untainted — a field is not a
+* a field written from an untainted value stays untainted - a field is not a
   wildcard that excuses the value it holds;
 * an object literal's own property is a different thing from a class field and
   is not tainted by this rule.
@@ -47,8 +47,8 @@ def test_a_field_written_in_a_callback_is_read_back_after_it():
     """The Juice Shop's ``app-data-export``, reduced to one component.
 
     The real base is an injected service whose method forwards to
-    ``this.http.post(...)``. Cross-service provenance is not modelled — the
-    service is a different class, minified in the bundle — so this pins the
+    ``this.http.post(...)``. Cross-service provenance is not modelled - the
+    service is a different class, minified in the bundle - so this pins the
     shape the analyser *does* prove: the response arrives through a request,
     is stored in a field, and reaches ``document.write`` in the same callback.
     """

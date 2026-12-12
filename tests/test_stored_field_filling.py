@@ -3,7 +3,7 @@
 The lab `stored/lab-html-context-nothing-encoded` is the easiest stored XSS in
 the set: the comment form takes arbitrary markup and renders it unencoded. The
 scanner reported it CLEAN, with no finding of any kind. The payload was never
-the issue — the record never appeared.
+the issue - the record never appeared.
 
 The write target is chosen from the field names a form offers, and the form that
 answers this lab carries ``comment``, ``name``, ``email`` and ``website``. Whichever
@@ -13,7 +13,7 @@ so every payload looked inert.
 
 The rule pinned here: when no record appears, the write is retried once with the
 fields the form did not target filled with plausible values. The silence is the
-trigger — nothing extra is sent on a write that already worked — so the cost is
+trigger - nothing extra is sent on a write that already worked - so the cost is
 one request on the cases that are currently false negatives, and none on the
 cases that already pass.
 

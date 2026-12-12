@@ -2,7 +2,7 @@
 
 The unit tests pin payload shape; this pins that a ``--blind`` scan actually
 sends those beacons into the discovered injection points, records each delivery
-with its correlation marker, and — the honesty invariant — never turns a
+with its correlation marker, and - the honesty invariant - never turns a
 delivery into a confirmed finding, because nothing here observed it fire.
 """
 

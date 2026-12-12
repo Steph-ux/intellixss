@@ -3,7 +3,7 @@
 The same sink produces two findings: the reflection oracle reports the payload
 it saw echoed, and the browser reports the one that actually ran. The bench
 merges findings across pages, and an earlier version keyed that merge on
-``(param, context)`` alone — so the second row overwrote the first and a
+``(param, context)`` alone - so the second row overwrote the first and a
 confirmed finding disappeared from the report while the unconfirmed lead stayed.
 
 That is a measurement bug, and it made a working lab look CLEAN. These tests

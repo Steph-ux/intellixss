@@ -88,7 +88,7 @@ async def scan_redirect_xss(
             loc_l, body_l = loc2.lower(), body2.lower()
             marker_l = marker.lower()
             # The old guard was ``"javascript:" in body and payload.split(":")[0]
-            # in body`` — but ``payload.split(":")[0]`` is the literal word
+            # in body`` - but ``payload.split(":")[0]`` is the literal word
             # "javascript", so it reduced to "the page contains javascript:"
             # anywhere, including our own payload echoed as inert text. That is
             # reflection, not a navigable sink. Require instead that *our* marked

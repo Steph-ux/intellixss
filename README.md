@@ -68,7 +68,7 @@ report       console, JSON, HTML - all scored from the same CVSS table
 | Flag | Meaning |
 |------|---------|
 | `-u` / `-l` | Target URL / file of URLs, one per line (`-l -` reads stdin) |
-| `--pipe` | Read target URLs from stdin, one per line — for recon pipelines |
+| `--pipe` | Read target URLs from stdin, one per line - for recon pipelines |
 | `-o` / `--html` | JSON report path / HTML report path |
 | `--json` | Serialised result on stdout and nothing else |
 | `--jsonl` | Stream one compact JSON object per finding as each URL completes (line-delimited) |
@@ -81,7 +81,7 @@ report       console, JSON, HTML - all scored from the same CVSS table
 | `--write` | Allow `POST`/`PUT`/`PATCH`/`DELETE` payloads. Off by default |
 | `--deep` | Also run header, redirect, JSON, GraphQL and upload plugins |
 | `--crawl` | Follow same-origin links from the seed and scan each page's own forms and parameters (depth `--crawl-depth`, default 2) |
-| `--blind URL` | Deliver out-of-band beacon payloads to a collaborator host (interactsh/OAST, XSS Hunter, Burp). Delivered, not confirmed — watch your listener |
+| `--blind URL` | Deliver out-of-band beacon payloads to a collaborator host (interactsh/OAST, XSS Hunter, Burp). Delivered, not confirmed - watch your listener |
 | `--blind-header` | With `--blind`, also inject beacons into request headers |
 | `-a` / `--aggressive` | Keep going after a hit: all payloads, all parameters |
 | `--guess-params` | Mine parameter names from the page's own markup and JS, plus a dictionary, and try the ones it never links to (proven with a canary) |
@@ -113,7 +113,7 @@ An encoded character is not usable syntax. If the target turns `<` into
 
 ## Blind / out-of-band XSS
 
-A blind XSS fires in a browser the scanner never drives — a support agent
+A blind XSS fires in a browser the scanner never drives - a support agent
 reading a ticket, an admin viewing a log. It cannot be confirmed here, so
 `--blind <URL>` does not pretend to: it delivers beacon payloads to an
 operator-controlled collaborator (interactsh / OAST, XSS Hunter, Burp
@@ -127,7 +127,7 @@ Every beacon carries the injection point's own unique `ixm…` marker, as both a
 path segment and a wildcard-DNS sub-domain, so when one fires out of band the
 hit on your collaborator names the exact parameter or header that carried it.
 Deliveries are listed in the console and under `blind_deliveries` in the JSON
-report, labelled `UNCONFIRMED`, and are never counted as findings — execution,
+report, labelled `UNCONFIRMED`, and are never counted as findings - execution,
 if any, happens where only your listener can see it. Writing into stored sinks
 still requires `--write`; without it only `GET` parameters and headers carry
 beacons.
@@ -136,8 +136,8 @@ beacons.
 
 - **Reflected** in HTML text, quoted and unquoted attributes, comments,
   `<title>`, script strings and templates, inline handlers, inside `<script>`
-  blocks, and in every raw-text element — `<textarea>`, `<xmp>`, `<iframe>`,
-  `<noembed>`, `<noframes>` and `<noscript>` — each judged by its own
+  blocks, and in every raw-text element - `<textarea>`, `<xmp>`, `<iframe>`,
+  `<noembed>`, `<noframes>` and `<noscript>` - each judged by its own
   close-then-open rule, so an inert echo inside one is never mistaken for a tag.
 - **DOM**, where a *source* demonstrably reaches a *sink*. A real
   JavaScript parse tree runs beside the regex rules; taint is propagated to a
@@ -153,7 +153,7 @@ beacons.
   seeded before the document parses, so the finding is proven or not.
 - **Stored**, server-side and client-side (form to render), including flows
   that need login first, and **including records that surface on a different
-  page from the one that takes the write** — a comment posted to `/comment`
+  page from the one that takes the write** - a comment posted to `/comment`
   that renders on `/posts`. The pass looks for its marker on the same-origin
   pages the site links to, so it correlates the write and the render without
   being told where the record appears (the cross-endpoint step a scanner with
@@ -195,7 +195,7 @@ score cannot be raised by reporting everything as vulnerable.
 ![HTML report produced by the same scan](docs/report.png)
 
 Both images come from a real run against a small local demo page (three live
-contexts — HTML text, a double-quoted attribute, a raw-text `<xmp>` — and one
+contexts - HTML text, a double-quoted attribute, a raw-text `<xmp>` - and one
 correctly-escaped parameter the scanner leaves unreported). `docs/console.png`
 is the scanner's own output, `docs/report.png` the report it wrote. Nothing is
 hand-drawn and no lab account or network is needed: regenerate with
@@ -273,8 +273,8 @@ Full method, per-surface results and the reason for each miss:
 ### Versus Dalfox and XSStrike
 
 A labelled range (`bench/range.py`) points every scanner at the identical
-endpoints — twelve exploitable across distinct contexts, thirteen clean controls
-that reflect safely or not at all (one served under a strict CSP) — and scores
+endpoints - twelve exploitable across distinct contexts, thirteen clean controls
+that reflect safely or not at all (one served under a strict CSP) - and scores
 each the same way. XSStrike is scored by its own `Efficiency` metric (a payload
 at 100 = working), not its recon lines, so the comparison is fair to it.
 Measured run (`python bench/compare.py --with-xsstrike ./XSStrike`):
@@ -292,15 +292,15 @@ All three find every vulnerable endpoint. They separate on **precision** and
   reflections that cannot be exploited (a stripped `<`, an escaped attribute
   quote, a neutralised JS string, a `"/"`-escaped `<\/script>`, payloads inert
   inside `<textarea>`/`<title>`/`<noscript>`/`<template>`/`<xmp>`, and one under
-  a strict CSP): 55% precision. One — the `<template>` case — it even reports as
+  a strict CSP): 55% precision. One - the `<template>` case - it even reports as
   *verified*, though a real browser never runs it: a confirmation that is itself
   wrong.
 - **XSStrike** confirms nothing (no browser, every finding reflection-only,
   `0/12` proven) and false-positives on the strict-CSP reflection and the inert
   `<xmp>` control it has no way to evaluate: 86% precision.
-- **IntelliXSS** reports none of the dead reflections — its headless browser and
+- **IntelliXSS** reports none of the dead reflections - its headless browser and
   per-page CSP analysis agree that inert-container, raw-text, escaped and
-  CSP-blocked reflections do not run — *and* replays all twelve real ones with
+  CSP-blocked reflections do not run - *and* replays all twelve real ones with
   the payload's own marker: **100% precision and 12/12 proven**, in under a third
   of Dalfox's time. On the inert-`<xmp>` control it is the *only* scanner that
   stays clean (both competitors false-positive).
@@ -311,14 +311,14 @@ both precision and proof, ties only on recall (all three find every vulnerable
 endpoint), and is the fastest of the three. The precision lead over XSStrike
 comes from evidence it cannot gather: a headless browser and per-page CSP
 analysis clear reflections that do not actually run, which a character-survival
-metric with no browser flags anyway — the strict-CSP control is exactly such a
+metric with no browser flags anyway - the strict-CSP control is exactly such a
 case. Reproduce with `python bench/compare.py --with-xsstrike ./XSStrike`;
 per-endpoint results in `benchmark/comparison.md`.
 
-**Whole site, root only — the realistic test.** The table above hands each tool
+**Whole site, root only - the realistic test.** The table above hands each tool
 the exact vulnerable URL, and under that artificial condition XSStrike matches
 IntelliXSS on the reflected endpoints. The real task is a *site*:
-`bench/site_range.py` puts four XSS behind one root — three reflected (a link
+`bench/site_range.py` puts four XSS behind one root - three reflected (a link
 param, a filter param, a form two hops deep) and one stored (posted on a
 guestbook, rendered on `/posts`). Given only `http://host/`:
 
@@ -330,7 +330,7 @@ guestbook, rendered on `/posts`). Given only `http://host/`:
 
 Given a site instead of a list of exact injection points, IntelliXSS finds and
 proves every XSS; both competitors find none. This is where the reflected-endpoint
-tie with XSStrike disappears — it depended on being handed the URL, which no
+tie with XSStrike disappears - it depended on being handed the URL, which no
 real engagement does.
 
 **Discovery (root-only).** The table gives every scanner the exact vulnerable
@@ -344,21 +344,21 @@ page's parameters and forms; a single-URL scan never leaves the root, and a
 form-only crawler misses link-reachable GET params. On realistic root-only
 usage IntelliXSS reaches injection points **both** competitors miss.
 
-**Stored XSS — the class that breaks the recall tie.** Stored XSS is the most
+**Stored XSS - the class that breaks the recall tie.** Stored XSS is the most
 severe XSS class, and it is where the reflected-endpoint parity with XSStrike
 ends. Given each tool its *best* stored shot (`bench/stored_compare.py`) against
 a cross-page board (post `/comment` → render `/posts`): **IntelliXSS** detects
-it (`-u / --write --crawl` — crawls to `/posts`, correlates write with render);
-**XSStrike** cannot, by construction (no inject-here/verify-there mode) — a
+it (`-u / --write --crawl` - crawls to `/posts`, correlates write with render);
+**XSStrike** cannot, by construction (no inject-here/verify-there mode) - a
 completed miss. **Dalfox** finds it in neither mode: its dedicated `sxss` does
 not complete against this one-form board, and its normal `url` mode *does*
 complete and reports nothing on the write endpoint, the index, or the render
-page — a measured miss, not a timeout. So on a corpus that includes stored XSS,
-recall is **IntelliXSS 11/11, Dalfox 10/11, XSStrike 10/11** — a strict recall
+page - a measured miss, not a timeout. So on a corpus that includes stored XSS,
+recall is **IntelliXSS 11/11, Dalfox 10/11, XSStrike 10/11** - a strict recall
 win over **both**, since stored XSS is a class XSStrike cannot test and Dalfox
 does not find here. (Cross-page stored is reported at reflection confidence when
 the render page was already written to by an earlier stage; it browser-confirms
-otherwise, e.g. the whole-site run above — see `AUDIT.md`.)
+otherwise, e.g. the whole-site run above - see `AUDIT.md`.)
 
 ## Architecture
 

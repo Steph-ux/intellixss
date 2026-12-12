@@ -3,12 +3,12 @@
 Points IntelliXSS, Dalfox and (optionally) XSStrike at the identical
 ``bench/range.py`` server and scores each the same way:
 
-* **recall**    — of the 7 vulnerable endpoints, how many the scanner flags.
-* **precision** — of the endpoints it flags, how many are actually vulnerable
+* **recall**    - of the 7 vulnerable endpoints, how many the scanner flags.
+* **precision** - of the endpoints it flags, how many are actually vulnerable
                   (the 3 clean controls are there to catch over-reporting).
-* **confirmed** — how many it proves by execution (IntelliXSS browser marker /
+* **confirmed** - how many it proves by execution (IntelliXSS browser marker /
                   Dalfox ``V`` verified), not just reflection.
-* **time**      — wall-clock for the whole range.
+* **time**      - wall-clock for the whole range.
 
 Everything here runs the scanners as black boxes through their own CLIs, so the
 numbers are reproducible and not tuned to any one tool. XSStrike is opt-in
@@ -86,7 +86,7 @@ def run_dalfox(base: str, name: str, binpath: str, timeout: int) -> tuple[bool, 
 
 
 # XSStrike has no machine-readable output. Its own verdict for a reflected
-# vector is *Efficiency* — the percentage of a payload that survives the
+# vector is *Efficiency* - the percentage of a payload that survives the
 # target's filtering; 100 means a fully-unfiltered, working payload. That is
 # the fair bar: "reflections found" is only its recon line and fires on any
 # echo, escaped or not, so keying on it would invent false positives XSStrike
