@@ -20,7 +20,7 @@ from intellixss.scanner import orchestrator
 def _run_scan_order() -> list:
     order = []
 
-    async def fake_discover(client, url, config, pages_out=None):
+    async def fake_discover(client, url, config, pages_out=None, out_of_scope=None):
         return [
             ScanTarget(url="https://t.test/rest/products/1/reviews", method="PUT", params=["message"])
         ]
@@ -41,6 +41,7 @@ def _run_scan_order() -> list:
         # The real client exposes what it wrote so the run can clean up after
         # itself; a double that omits it is not a client.
         written: list = []
+        rate_limited = 0
 
         def __init__(self, *a, **kw):
             pass

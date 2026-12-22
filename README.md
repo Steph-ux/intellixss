@@ -1,7 +1,7 @@
 # IntelliXSS
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](requirements.txt)
-[![Tests](https://img.shields.io/badge/tests-705%20passing-brightgreen)](#tests)
+[![Tests](https://img.shields.io/badge/tests-728%20passing-brightgreen)](#tests)
 [![PortSwigger labs](https://img.shields.io/badge/PortSwigger%20labs-29%2F30%20confirmed-brightgreen)](#accuracy)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
@@ -17,34 +17,43 @@ list.
 ## Install
 
 ```bash
-pip install -r requirements.txt
-playwright install chromium      # required for browser confirmation
+pip install .
+playwright install chromium      # the browser that proves the findings
 ```
+
+This adds the `intellixss` command. Without installing, `python intellixss.py`
+takes the same arguments.
 
 ## Quick start
 
 ```bash
-# Path-scoped scan
-python intellixss.py -u https://target/app/page?id=1
-
-# Whole site, deep plugins, both reports
-python intellixss.py -u https://target/ --deep -w 6 -r 6 -o report.json --html report.html
-
-# Machine-readable output on stdout
-python intellixss.py -u https://target/ --json > report.json
-
-# Recon pipeline: feed URLs on stdin (deduplicated, comments skipped)
-gau target.com | python intellixss.py --pipe --json > report.json
-cat urls.txt | python intellixss.py --json      # stdin auto-detected when piped
-gau target.com | python intellixss.py --jsonl | jq -r 'select(.severity=="high")'
-
-# Authenticated
-python intellixss.py -u https://app/ --cookie 'session=abc'
-python intellixss.py -u https://app/ --bearer eyJ...
-python intellixss.py -u https://app/ --basic user:pass
-python intellixss.py -u https://app/ --login-url /login --username u --password p
-python intellixss.py -u https://app/ --header 'X-Api-Key: secret'
+intellixss 'https://site.com/page?id=1'
 ```
+
+![Console output of a scan](docs/console.png)
+
+Each finding says whether a browser really ran the payload, gives a link that
+reproduces it, and how to fix it. What was tested and held, and what was left
+out of the scan, is listed too.
+
+```bash
+# Whole site, with a report to share
+intellixss https://site.com --crawl --html report.html
+
+# Behind a login
+intellixss https://site.com --cookie 'session=abc'
+intellixss https://site.com --login-url /login --username u --password p
+
+# Through Burp or ZAP, or on a test site with a self-signed certificate
+intellixss https://site.com --proxy http://127.0.0.1:8080 --insecure
+
+# A list of URLs, one JSON object per finding
+cat urls.txt | intellixss --jsonl | jq -r 'select(.severity=="high") | .url'
+```
+
+Ctrl-C stops the scan and still prints and saves what was found so far.
+
+![HTML report produced by the same scan](docs/report.png)
 
 ## How a scan proceeds
 
@@ -67,30 +76,27 @@ report       console, JSON, HTML - all scored from the same CVSS table
 
 | Flag | Meaning |
 |------|---------|
-| `-u` / `-l` | Target URL / file of URLs, one per line (`-l -` reads stdin) |
-| `--pipe` | Read target URLs from stdin, one per line - for recon pipelines |
-| `-o` / `--html` | JSON report path / HTML report path |
-| `--json` | Serialised result on stdout and nothing else |
-| `--jsonl` | Stream one compact JSON object per finding as each URL completes (line-delimited) |
-| `-w` / `-r` | Workers (default 4) / requests per second (default 4) |
-| `--timeout` / `--retries` | Per-request timeout / transient retries |
-| `--max-payloads` | Payloads per parameter per stage (default 25) |
-| `--no-adaptive` | Do not back off on 429/503 |
-| `--browser` / `--no-browser` | Enable / skip Playwright confirmation (default on) |
-| `--max-confirm` | Browser navigations per host (default 12) |
+| `URL ...` / `-u` / `-l FILE` | What to scan. `site.com` works, https is assumed. Piped URLs are read from stdin |
+| `--crawl` | Follow the site's links and test every page (depth `--crawl-depth`, default 2). Also starts from the pages listed in `robots.txt` and the sitemaps, and never follows a logout link |
+| `--guess-params` | Also try parameter names the page does not show: mined from its markup and JS, plus a dictionary |
+| `--deep` | Also test headers, redirects, JSON, GraphQL and uploads |
 | `--write` | Allow `POST`/`PUT`/`PATCH`/`DELETE` payloads. Off by default |
-| `--deep` | Also run header, redirect, JSON, GraphQL and upload plugins |
-| `--crawl` | Follow same-origin links from the seed and scan each page's own forms and parameters (depth `--crawl-depth`, default 2). Also starts from the pages listed in `robots.txt` and the sitemaps, and never follows a logout link |
-| `--blind URL` | Deliver out-of-band beacon payloads to a collaborator host (interactsh/OAST, XSS Hunter, Burp). Delivered, not confirmed - watch your listener |
-| `--blind-header` | With `--blind`, also inject beacons into request headers |
 | `-a` / `--aggressive` | Keep going after a hit: all payloads, all parameters |
-| `--guess-params` | Mine parameter names from the page's own markup and JS, plus a dictionary, and try the ones it never links to (proven with a canary) |
-| `-v` / `--verbose` | Character survival and per-technique decisions |
-| `-s` / `--silent` | Findings only |
-| `--version` | Print the version |
+| `--no-browser` | Faster, but nothing is confirmed |
+| `--blind URL` / `--blind-header` | Send payloads that call back to your listener (interactsh, XSS Hunter, Burp), in request headers too |
+| `--html FILE` / `-o FILE` | HTML report / JSON report. Several URLs share one report |
+| `--json` / `--jsonl` | JSON on stdout and nothing else / one object per finding, as they come |
+| `--no-detail` / `-s` / `-v` | One line per finding / findings only / evidence and every step |
+| `--cookie`, `--bearer`, `--basic`, `--header` | Authenticate the scan |
+| `--login-url`, `--username`, `--password` | Submit a login form first |
+| `--proxy URL` | Send everything through a proxy, browser included |
+| `-k` / `--insecure` | Accept untrusted TLS certificates |
+| `-r` / `-w` | Requests per second (default 4) / inputs tested at once (default 4) |
+| `--timeout` / `--retries` / `--no-adaptive` | Seconds to wait (default 12) / retries / do not slow down on 429 and 503 |
+| `--max-payloads` / `--max-confirm` | Payloads per input and technique (default 25) / pages the browser may open per host (default 12) |
 
-Exit codes: `0` no findings, `1` findings, `2` the scan could not run. Treat
-`2` as a failure in CI, never as a clean result.
+Exit codes: `0` no findings, `1` findings, `2` the scan could not run, `130`
+interrupted. Treat `2` as a failure in CI, never as a clean result.
 
 ## Verification states
 
@@ -120,7 +126,7 @@ operator-controlled collaborator (interactsh / OAST, XSS Hunter, Burp
 Collaborator) and records each *delivery*, never a confirmation.
 
 ```bash
-python intellixss.py -u https://app/ --write --blind https://abcd.oast.pro --blind-header
+intellixss https://app/ --write --blind https://abcd.oast.pro --blind-header
 ```
 
 Every beacon carries the injection point's own unique `ixm…` marker, as both a
@@ -190,11 +196,7 @@ payload's own unique `ixm...` marker came back. A `CLEAN` row on a lab that has
 a known exploit would be a false negative and is recorded as a defect, so the
 score cannot be raised by reporting everything as vulnerable.
 
-![Console output of a scan](docs/console.png)
-
-![HTML report produced by the same scan](docs/report.png)
-
-Both images come from a real run against a small local demo page (three live
+The two images at the top come from a real run against a small local demo page (three live
 contexts - HTML text, a double-quoted attribute, a raw-text `<xmp>` - and one
 correctly-escaped parameter the scanner leaves unreported). `docs/console.png`
 is the scanner's own output, `docs/report.png` the report it wrote. Nothing is
@@ -372,10 +374,11 @@ intellixss/
   http/       aiohttp client (JSON, multipart, auth, throttling)
   verify/     reflection check, Playwright confirmer (deadline-bounded)
   plugins/    stored, header, redirect, json, graphql, upload
-  report/     HTML report
+  report/     HTML report, wording and fixes shared with the terminal
   auth.py     cookies, bearer, basic, form login
   scanner/    orchestrator
-  cli.py      console rendering, JSON, exit codes
+  ui.py       terminal display: live progress, results, next steps
+  cli.py      arguments, reports, exit codes
 bench/        benchmark harness, proof renderer, README table, screenshots
 benchmark/    lab results and the proof pages
 tests/        pytest suite

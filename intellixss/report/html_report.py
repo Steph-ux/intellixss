@@ -1,7 +1,7 @@
 """Professional HTML report generator.
 
 Section order matches how a reader actually consumes a pentest report:
-verdict → findings (with proof, CVSS, remediation) → diagnostics → metadata.
+verdict, findings (proof, CVSS, remediation), what held, metadata.
 """
 
 from __future__ import annotations
@@ -14,7 +14,10 @@ from typing import TYPE_CHECKING, List
 if TYPE_CHECKING:
     from intellixss.models import ScanResult, XSSFinding
 
+from intellixss import __version__
 from intellixss.models import reproduce_command
+from intellixss.report.remediation import remediation
+from intellixss.report.wording import blocked_rows, finding_title
 from intellixss.scanner.cleanup import cleanup_summary
 
 _SEV_CLASS = {
@@ -28,58 +31,85 @@ _SEV_CLASS = {
 _VERIFIED_CLASS = {"CONFIRMED": "ok", "REFLECTED": "warn", "STATIC": "info"}
 
 
-def _remediation(vtype: str, ctx: str) -> str:
-    if vtype.startswith("stored"):
-        return (
-            "Encode on render with a context-aware escaper and sanitize stored "
-            "content with a vetted HTML sanitizer. Add CSP with nonces."
-        )
-    if vtype == "dom":
-        return "Use textContent or a sanitizer before innerHTML; allowlist fragments."
-    if vtype in ("json_body", "graphql"):
-        return "Encode at the rendering layer; serve JSON with an explicit content type."
-    if vtype == "file_upload_xss":
-        return (
-            "Serve uploads from a separate origin with Content-Disposition: attachment; "
-            "reject SVG/HTML types."
-        )
-    if vtype == "open_redirect_xss":
-        return "Allowlist redirect targets; never pass user input to location.href."
-    if ctx.startswith("js"):
-        return "JSON-encode and escape </script>; avoid inline script with user data."
-    if ctx.startswith("html_attr"):
-        return "HTML-attribute-encode all dynamic attribute values and always quote them."
-    return "Context-aware output encoding for text nodes, plus a strict CSP with nonces."
+def _copyable(label: str, text: str, cls: str = "") -> str:
+    """A value the reader will paste somewhere, with a button that copies it."""
+    return (
+        f"<div class='kv'><span>{label}</span><div class='copy'>"
+        f"<code class='break {cls}'>{html.escape(text)}</code>"
+        "<button type='button' title='Copy'>Copy</button></div></div>"
+    )
+
+
+def _row(label: str, text: str) -> str:
+    return (
+        f"<div class='kv'><span>{label}</span><code class='break'>{html.escape(text)}</code></div>"
+        if text
+        else ""
+    )
 
 
 def _finding_block(i: int, f: "XSSFinding") -> str:
     cvss = f.cvss
     sev = f.severity.value
     vclass = _VERIFIED_CLASS.get(f.verified_label, "")
-    bypass = ", ".join(x.label for x in f.filters_bypassed) or "-"
-    marker = f"<div class='kv'><span>Marker</span><code>{html.escape(f.marker)}</code></div>" if f.marker else ""
-    trigger = f"<div class='kv'><span>Trigger</span><code>{html.escape(f.trigger)}</code></div>" if f.trigger else ""
-    waf = f"<div class='kv'><span>WAF</span><code>{html.escape(f.waf)}</code></div>" if f.waf else ""
+    bypassed = ", ".join(x.label for x in f.filters_bypassed if x.value not in ("none", "unknown"))
+    # Only a web address becomes a link: the URL holds target-controlled text.
+    is_web = f.url.lower().startswith(("http://", "https://"))
+    link = (
+        f"<a class='open' href='{html.escape(f.url)}' target='_blank' rel='noopener noreferrer'>"
+        "Open the page</a>"
+        if is_web and f.method.upper() == "GET"
+        else ""
+    )
 
     return f"""
     <article class="finding">
       <header>
-        <span class="badge {_SEV_CLASS.get(sev, '')}">{html.escape(sev.upper())}</span>
-        <span class="badge cvss">CVSS {cvss['score']:.1f}</span>
+        <span class="badge {_SEV_CLASS.get(sev, '')}">{html.escape(sev.upper())} {cvss['score']:.1f}</span>
         <span class="badge {vclass}">{html.escape(f.verified_label)}</span>
-        <strong>#{i} {html.escape(f.vulnerability_type)}</strong>
+        <strong>{i}. {html.escape(finding_title(f))}</strong>
+        {link}
       </header>
-      <div class="kv"><span>URL</span><code class="break">{html.escape(f.url)}</code></div>
-      <div class="kv"><span>Parameter</span><code>{html.escape(f.parameter)} ({html.escape(f.method)})</code></div>
-      <div class="kv"><span>Context</span><code>{html.escape(f.context.label)}</code></div>
-      <div class="kv"><span>Payload</span><code class="break payload">{html.escape(f.payload)}</code></div>
-      {marker}{trigger}{waf}
-      <div class="kv"><span>Bypassed</span><code>{html.escape(bypass)}</code></div>
-      <div class="kv"><span>Vector</span><code class="dim">{html.escape(cvss['vector'])}</code></div>
-      <div class="kv"><span>Evidence</span><code class="break">{html.escape(f.evidence or '')}</code></div>
-      <div class="kv"><span>Reproduce</span><code class="break payload">{html.escape(reproduce_command(f))}</code></div>
-      <div class="fix"><span>Remediation</span>{html.escape(_remediation(f.vulnerability_type, f.context.value))}</div>
+      {_row("Where", f"{f.context.label}, {f.method} parameter {f.parameter}")}
+      {_copyable("Payload", f.payload, "payload")}
+      {_copyable("URL", f.url)}
+      {_copyable("Replay", reproduce_command(f))}
+      <div class="fix"><span>Remediation</span>{html.escape(remediation(f.vulnerability_type, f.context.value))}</div>
+      <details><summary>Technical details</summary>
+        {_row("Evidence", f.evidence or "")}
+        {_row("Marker", f.marker or "")}
+        {_row("Trigger", f.trigger or "")}
+        {_row("Firewall", f.waf or "")}
+        {_row("Bypassed", bypassed)}
+        {_row("CVSS", cvss['vector'])}
+      </details>
     </article>"""
+
+
+def _held_rows(result: "ScanResult") -> str:
+    """Inputs that were tested and held, and what was left out of the scan."""
+    rows = "".join(
+        f"<tr><td><code>{html.escape(name)}</code></td><td>{html.escape(where)}</td>"
+        f"<td>{html.escape(reason)}</td></tr>"
+        for name, where, reason in blocked_rows(result)[:100]
+    )
+    out = (
+        "<table><thead><tr><th>Input</th><th>Where</th><th>Result</th></tr></thead>"
+        f"<tbody>{rows}</tbody></table>"
+        if rows
+        else "<p class='empty'>Nothing to list.</p>"
+    )
+    left_out = [(u, "sends data, and the scan was read-only") for u in result.skipped_writes]
+    left_out += [(u, "outside the scanned path") for u in result.skipped_scope]
+    if left_out:
+        items = "".join(
+            f"<li><code class='break'>{html.escape(u)}</code> {why}</li>" for u, why in left_out[:100]
+        )
+        out += f"<h2>Not tested</h2><ul class='left'>{items}</ul>"
+    if result.errors:
+        items = "".join(f"<li>{html.escape(e)}</li>" for e in result.errors[:100])
+        out += f"<h2>Errors</h2><ul class='left'>{items}</ul>"
+    return out
 
 
 def _cleanup_rows(rows: List) -> str:
@@ -137,7 +167,7 @@ def _diag_rows(diags: List) -> str:
     return "".join(out)
 
 
-def write_html_report(result: "ScanResult", path: str, version: str = "3.3.0") -> str:
+def write_html_report(result: "ScanResult", path: str, version: str = __version__) -> str:
     out = Path(path)
     out.parent.mkdir(parents=True, exist_ok=True)
     findings = result.findings
@@ -153,7 +183,7 @@ def write_html_report(result: "ScanResult", path: str, version: str = "3.3.0") -
 
     if findings:
         verdict = (
-            f"{len(findings)} finding(s) &middot; {bc} browser-confirmed"
+            (f"{bc} XSS confirmed" if bc else f"{len(findings)} possible XSS, none confirmed")
             + (
                 f" &middot; max severity <span class='badge {_SEV_CLASS.get(result.max_severity.value, '')}'>"
                 f"{result.max_severity.value.upper()}</span>"
@@ -163,8 +193,11 @@ def write_html_report(result: "ScanResult", path: str, version: str = "3.3.0") -
         )
         verdict_cls = "danger"
     else:
-        verdict = "No XSS confirmed"
-        verdict_cls = "safe"
+        failed = result.errors and not result.targets_tested
+        verdict = (
+            "This target could not be scanned" if failed else "No XSS confirmed"
+        )
+        verdict_cls = "danger" if failed else "safe"
 
     # A finding that no browser replay proved is a lead, not a result. Saying so
     # next to the headline is the difference between a report a client can act
@@ -245,7 +278,8 @@ def write_html_report(result: "ScanResult", path: str, version: str = "3.3.0") -
     .kv:last-of-type {{ border-bottom: none; }}
     .kv > span {{ color: var(--muted); font-size:.82rem; }}
     code {{ font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-            font-size: .82rem; color:#cfe0ff; }}    code.payload {{ color: var(--warn); }}
+            font-size: .82rem; color:#cfe0ff; }}
+    code.payload {{ color: var(--warn); }}
     .break {{ word-break: break-all; }}
     .dim {{ color: var(--muted); }}
     .fix {{ margin-top: 12px; padding: 10px 12px; border-radius:10px;
@@ -259,6 +293,15 @@ def write_html_report(result: "ScanResult", path: str, version: str = "3.3.0") -
               vertical-align: top; font-size: .85rem; }}
     th {{ background:#1a2338; color: var(--muted); font-weight:600; }}
     tr:last-child td {{ border-bottom:0; }}
+    .copy {{ display:flex; gap:10px; align-items:flex-start; justify-content:space-between; }}
+    button {{ flex:none; background:#1c2740; color:var(--text); border:1px solid var(--border);
+              border-radius:8px; padding:2px 10px; font-size:.75rem; cursor:pointer; }}
+    button:hover, .open:hover {{ border-color: var(--accent); }}
+    .open {{ margin-left:auto; color:var(--accent); font-size:.82rem; text-decoration:none;
+             border:1px solid var(--border); border-radius:8px; padding:2px 10px; }}
+    details {{ margin-top:12px; }}
+    summary {{ cursor:pointer; color:var(--muted); font-size:.85rem; padding:4px 0; }}
+    .left {{ margin:0; padding-left:18px; font-size:.88rem; color:var(--muted); }}
     .empty {{ color: var(--muted); }}
     footer {{ margin-top: 36px; color: var(--muted); font-size: .8rem; }}
   </style>
@@ -278,7 +321,7 @@ def write_html_report(result: "ScanResult", path: str, version: str = "3.3.0") -
     <div class="cards">
       {sev_cards}
       <div class="card {'' if bc else 'zero'}"><div class="n">{bc}</div><div class="l">BROWSER-CONFIRMED</div></div>
-      <div class="card"><div class="n">{result.targets_tested}</div><div class="l">TARGETS</div></div>
+      <div class="card"><div class="n">{result.inputs_tested}</div><div class="l">INPUTS TESTED</div></div>
       <div class="card"><div class="n">{result.stats.requests}</div><div class="l">REQUESTS</div></div>
       <div class="card"><div class="n">{result.stats.duration:.0f}s</div><div class="l">DURATION</div></div>
     </div>
@@ -289,10 +332,13 @@ def write_html_report(result: "ScanResult", path: str, version: str = "3.3.0") -
     <h2>Records created by this scan</h2>
     {_cleanup_rows(result.cleanup)}
 
+    <h2>Tested, nothing ran</h2>
+    {_held_rows(result)}
+
     <h2>Diagnostics</h2>
     {
-        "<table><thead><tr><th>Reason</th><th>HTTP</th><th>Detail</th><th>Suggestion</th></tr></thead><tbody>"
-        + diag + "</tbody></table>"
+        "<details><summary>Scanner log</summary><table><thead><tr><th>Reason</th><th>HTTP</th><th>Detail</th><th>Suggestion</th></tr></thead><tbody>"
+        + diag + "</tbody></table></details>"
         if diag else "<p class='empty'>None.</p>"
     }
 
@@ -300,9 +346,20 @@ def write_html_report(result: "ScanResult", path: str, version: str = "3.3.0") -
       IntelliXSS - authorized testing only. CONFIRMED means a headless browser
       observed execution proving the injected marker; REFLECTED means structural
       HTML/JS evidence survived but execution was not replayed; STATIC means
-      source→sink analysis only.
+      source-to-sink analysis only.
     </footer>
   </div>
+  <script>
+    document.addEventListener("click", function (e) {{
+      if (e.target.tagName !== "BUTTON") return;
+      var code = e.target.previousElementSibling, range = document.createRange();
+      range.selectNodeContents(code);
+      var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
+      document.execCommand("copy"); sel.removeAllRanges();
+      e.target.textContent = "Copied";
+      setTimeout(function () {{ e.target.textContent = "Copy"; }}, 1200);
+    }});
+  </script>
 </body>
 </html>
 """

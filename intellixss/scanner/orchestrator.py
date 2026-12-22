@@ -272,6 +272,12 @@ class Scanner:
         # the count is what bounds the guesses on a small budget.
         self._route_attempts: Dict[Tuple[str, str], int] = {}
         self._mute = False
+        # Presentation, when a terminal is attached (``ui.ScanView``). Without
+        # one the scanner writes its own plain log lines.
+        self.view = None
+        # The scan in progress, so a caller that is interrupted keeps what was
+        # already found.
+        self.result: Optional[ScanResult] = None
         # CSP read per page during a scan, so the confirmer can skip a browser
         # navigation that a strict, enforced policy makes impossible instead of
         # waiting out the timeout. Reset per scan. ``self._client`` is the live
@@ -288,7 +294,7 @@ class Scanner:
     # ------------------------------------------------------------------
 
     async def scan(self, target_url: str) -> ScanResult:
-        result = ScanResult(target_url=target_url)
+        result = self.result = ScanResult(target_url=target_url)
         result.stats.started_at = time.monotonic()
         self._csp_by_page = {}
         self._client = None
@@ -305,7 +311,7 @@ class Scanner:
         auth_headers, auth_cookies = await self._auth_setup(target_url, result)
 
         if self.config.use_browser:
-            await self.browser.start()
+            result.browser_available = await self.browser.start()
             # An SPA scopes its session to the store, not to a cookie: the token
             # arrives as a bearer header and the page only sees it once it is in
             # ``localStorage``. Handing it to the browser here means every later
@@ -330,6 +336,8 @@ class Scanner:
                 self.config, extra_headers=auth_headers, cookies=auth_cookies
             ) as client:
                 self._client = client
+                if self.view:
+                    self.view.requests = lambda: client.requests
                 status, body, headers, final_url = await client.request("GET", target_url)
                 if status < 400 and _is_login_redirect(target_url, final_url):
                     # No credential was configured, but the site answered with
@@ -342,7 +350,7 @@ class Scanner:
                             "GET", target_url
                         )
                 if status == 0:
-                    result.errors.append("Failed to reach target (network error)")
+                    result.errors.append(client.last_error or "The target did not answer.")
                     result.diagnoses.append(
                         BlockDiagnosis(
                             reason=BlockReason.NETWORK_ERROR,
@@ -350,7 +358,7 @@ class Scanner:
                             detail="Initial request failed",
                         )
                     )
-                    self._log(f"network error reaching {target_url}", "error")
+                    self._log(f"network error reaching {target_url}", "debug" if self.view else "error")
                     return result
 
                 waf_filters, waf_name, signals = detect_waf(headers, body, status)
@@ -361,7 +369,7 @@ class Scanner:
                     self._csp_by_page.setdefault(_csp_page_key(final_url), csp)
                 if waf_name:
                     self._log(
-                        f"WAF fingerprint: {waf_name}  signals={signals}", "warn"
+                        f"Web application firewall detected: {waf_name}", "warn"
                     )
                     result.diagnoses.append(
                         BlockDiagnosis(
@@ -373,22 +381,31 @@ class Scanner:
                     )
                 if csp and csp.enforced_strict:
                     self._log(
-                        "CSP is strict - inline script and event handlers will not execute",
+                        "Strict CSP: the browser will block inline scripts and event handlers",
                         "warn",
                     )
                 elif csp and csp.strict and csp.report_only:
                     self._log(
-                        "CSP is strict but Report-Only - it reports violations, "
-                        "blocks nothing; findings are not CSP-mitigated",
+                        "The CSP is Report-Only: it logs violations but blocks nothing",
                         "warn",
                     )
 
+                self._phase("Discovering inputs")
                 crawled_pages: set = set()
+                out_of_scope: set = set()
                 targets = await discover_targets(
-                    client, target_url, self.config, pages_out=crawled_pages
+                    client,
+                    target_url,
+                    self.config,
+                    pages_out=crawled_pages,
+                    out_of_scope=out_of_scope,
                 )
+                result.skipped_scope = sorted(out_of_scope)
                 self._log(f"{len(targets)} injectable target(s) discovered", "info")
 
+                if targets:
+                    inputs = sum(len(t.params) for t in targets)
+                    self._phase(f"Testing {inputs} input{'' if inputs == 1 else 's'}", inputs)
                 sem = asyncio.Semaphore(max(1, self.config.workers))
                 lock = asyncio.Lock()
 
@@ -397,6 +414,8 @@ class Scanner:
                         async with lock:
                             result.targets_tested += 1
                         await self._scan_target(client, t, result, waf_filters, lock)
+                        if self.view:
+                            self.view.advance()
 
                 await asyncio.gather(*[_one(t) for t in targets])
 
@@ -423,6 +442,7 @@ class Scanner:
                 for pg in sorted(crawled_pages):
                     if pg not in render_pages:
                         render_pages.append(pg)
+                self._phase("Looking for stored XSS")
                 await self._stored_pass(
                     client, target_url, targets, result, lock, render_pages
                 )
@@ -443,6 +463,7 @@ class Scanner:
                 # discovery found in its bundles - analysing a target list is
                 # how this step used to miss every sink it existed for.
                 if self.config.use_browser and self.browser.available:
+                    self._phase("Checking the page's own scripts")
                     page_target = ScanTarget(
                         url=target_url,
                         method="GET",
@@ -452,6 +473,7 @@ class Scanner:
                     await self._scan_source_dom(client, page_target, result, lock)
 
                 if self.config.deep:
+                    self._phase("Checking headers, redirects, APIs and uploads")
                     await self._deep_pass(client, target_url, body, result, lock)
 
                 before = len(result.findings)
@@ -498,6 +520,7 @@ class Scanner:
             # payload, crawl and stored request, and under-reported by half.
             if self._client is not None:
                 result.stats.requests = self._client.requests
+                result.stats.rate_limited = self._client.rate_limited
 
         confirmed = sum(1 for f in result.findings if f.browser_confirmed)
         if getattr(self.browser, "_spent", None):
@@ -954,8 +977,13 @@ class Scanner:
             await self._scan_client_stored_target(target, result, lock)
             return
 
-        for param in target.params:
+        for i, param in enumerate(target.params):
+            # The caller counts the last one, once the whole target is done.
+            if i and self.view:
+                self.view.advance()
             if param in ("#fragment", "fragment", "#"):
+                async with lock:
+                    result.inputs_tested += 1
                 await self._scan_fragment(client, target, result, lock)
                 continue
 
@@ -986,6 +1014,16 @@ class Scanner:
                     ):
                         continue
 
+            if method in UNSAFE_METHODS and not writes_allowed(self.config):
+                # The client would refuse the request, and a refusal looks like
+                # a network failure. It was not tested, and is reported as such.
+                page = target.url.split("?")[0]
+                async with lock:
+                    if page not in result.skipped_writes:
+                        result.skipped_writes.append(page)
+                continue
+            async with lock:
+                result.inputs_tested += 1
             await self._scan_param(client, target, param, result, baseline_waf, lock)
 
     async def _js_url_finding(
@@ -1562,7 +1600,7 @@ class Scanner:
                 async with lock:
                     result.diagnoses.append(diag)
                 self._log(
-                    f"block  {param}  status={st}  {diag.reason.value}", "warn"
+                    f"block  {param}  status={st}  {diag.reason.value}", "info"
                 )
             else:
                 self._log(f"no reflection  {param}", "debug")
@@ -1740,7 +1778,7 @@ class Scanner:
             self._log(
                 f"blocked  {param}  ctx={context.value}  "
                 f"filters={','.join(f.value for f in filters)}",
-                "warn",
+                "info",
             )
 
     async def _attempt_ladder(
@@ -2417,7 +2455,14 @@ class Scanner:
         result.findings.append(finding)
         return True
 
+    def _phase(self, name: str, total: Optional[int] = None) -> None:
+        if self.view:
+            self.view.phase(name, total)
+
     def _report_finding(self, finding: XSSFinding, ctx: ContextAnalysis) -> None:
+        if self.view and not self._mute:
+            self.view.finding(finding)
+            return
         cvss = finding.cvss
         self._log(
             f"VULN  {finding.verified_label}  {finding.severity.value.upper()} "
@@ -2432,6 +2477,9 @@ class Scanner:
         # ``silent`` is "findings only", so vuln lines survive it. A stream that
         # must stay machine-readable sets ``mute`` instead, which drops all of it.
         if getattr(self, "_mute", False):
+            return
+        if getattr(self, "view", None):
+            self.view.log(msg, level)
             return
         if self.config.silent and level not in ("vuln", "vuln_detail"):
             return

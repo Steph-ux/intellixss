@@ -1,5 +1,5 @@
-"""The ``--no-detail`` console mode prints the findings table but drops the
-per-finding panels. The full evidence still lives in the JSON and HTML
+"""The ``--no-detail`` console mode prints one line per finding and drops the
+payload, link and fix. The full evidence still lives in the JSON and HTML
 reports; this only controls terminal verbosity (and keeps the README console
 capture short and legible).
 """
@@ -37,13 +37,14 @@ def _render(show_detail: bool) -> str:
 
 def test_detail_panels_shown_by_default():
     out = _render(show_detail=True)
-    assert "Findings" in out          # the table
-    assert "Marker" in out            # a per-finding panel field
+    assert "Reflected XSS in title" in out
+    assert "Payload" in out
     assert "ixmdeadbeef" in out
 
 
 def test_no_detail_keeps_table_drops_panels():
     out = _render(show_detail=False)
-    assert "Findings" in out          # the table still prints
-    assert "title" in out             # the row is there
-    assert "Marker" not in out        # the panel is gone
+    assert "title" in out
+    assert "confirmed" in out
+    assert "Payload" not in out
+    assert len(out.strip().splitlines()) == 1

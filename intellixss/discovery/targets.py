@@ -6,7 +6,6 @@ import asyncio
 import html as html_mod
 import json
 import re
-import urllib.request
 from typing import Dict, List, Optional, Set, Tuple
 from urllib.parse import parse_qs, parse_qsl, urljoin, urlparse, urlunparse
 
@@ -663,7 +662,7 @@ def _resolve_path(raw: str, bases: Dict[str, str]) -> str:
     return _rewrite_template(url)
 
 
-def _concrete_resource(url: str, seed_url: str) -> str:
+async def _concrete_resource(client: HttpClient, url: str, seed_url: str) -> str:
     """Replace a ``:id`` route parameter with a real record id.
 
     ``PUT /rest/products/:id/reviews`` names a shape; the handler needs a
@@ -680,14 +679,14 @@ def _concrete_resource(url: str, seed_url: str) -> str:
     idx = segments.index(":id")
     if idx == 0:
         return url
-    ident = _first_record_id(seed_url, segments[:idx], seed_url)
+    ident = await _first_record_id(client, seed_url, segments[:idx])
     if ident in (None, ""):
         return url
     segments[idx] = str(ident)
     return parts._replace(path="/" + "/".join(segments)).geturl()
 
 
-def _first_record_id(base_url: str, segments: List[str], seed_url: str):
+async def _first_record_id(client: HttpClient, base_url: str, segments: List[str]):
     """The first ``id`` a collection publishes, trying each shorter prefix.
 
     A product API can expose its collection only through a search route
@@ -698,7 +697,7 @@ def _first_record_id(base_url: str, segments: List[str], seed_url: str):
         root = "/" + "/".join(segments[:cut])
         for candidate in (root, root + "/search?q=%25"):
             try:
-                st, body, _, _ = urllib_request(candidate, base_url)
+                st, body, _, _ = await client.request("GET", urljoin(base_url, candidate))
             except Exception:
                 continue
             if not st or not body:
@@ -734,16 +733,6 @@ def _record_id_in(payload):
                 if ident not in (None, ""):
                     return ident
     return None
-
-
-def urllib_request(path: str, base_url: str):  # noqa: D401 - small sync helper
-    """GET *path* on *base_url*; (status, body, '', final). ``0`` on failure."""
-    full = urljoin(base_url, path)
-    try:
-        with urllib.request.urlopen(full, timeout=10) as r:  # noqa: S310 - same origin
-            return r.status, r.read().decode("utf-8", "replace"), "", r.geturl()
-    except Exception:
-        return 0, "", "", full
 
 
 # The call site that hands a service an object literal. The class methods of a
@@ -1391,6 +1380,7 @@ async def discover_targets(
     seed_url: str,
     config: Config,
     pages_out=None,
+    out_of_scope: Optional[Set[str]] = None,
 ) -> List[ScanTarget]:
     """
     Build injectable targets from the seed URL.
@@ -1413,6 +1403,9 @@ async def discover_targets(
 
     def add(t: ScanTarget) -> None:
         if not _same_scope(t.url, seed_url):
+            same_host = urlparse(t.url).netloc == urlparse(seed_url).netloc
+            if out_of_scope is not None and same_host and t.params:
+                out_of_scope.add(t.url.split("?")[0].split("#")[0])
             return
         if _SKIP_EXT.search(t.url):
             return
@@ -1584,7 +1577,7 @@ async def discover_targets(
             fields = rest if rest else []
             if not fields:
                 continue
-            ep = _concrete_resource(ep, seed_url)
+            ep = await _concrete_resource(client, ep, seed_url)
             for field in fields:
                 add(
                     ScanTarget(

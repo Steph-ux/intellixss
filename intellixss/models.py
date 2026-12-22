@@ -503,6 +503,13 @@ class ScanResult:
     # finding - execution happens out of band, where the operator's collaborator
     # observes it. Empty unless ``--blind`` was given.
     blind_deliveries: List[Dict[str, Any]] = field(default_factory=list)
+    inputs_tested: int = 0  # parameters and form fields, where a target is a page
+    # What was found but not tested, so silence is never mistaken for a pass:
+    # forms a read-only scan may not submit, and pages outside the scanned path.
+    skipped_writes: List[str] = field(default_factory=list)
+    skipped_scope: List[str] = field(default_factory=list)
+    interrupted: bool = False  # stopped by the user; the results are partial
+    browser_available: bool = True  # False when a wanted browser did not start
 
     @property
     def confirmed(self) -> List[XSSFinding]:
@@ -534,6 +541,11 @@ class ScanResult:
             "diagnoses": [d.to_dict() for d in self.diagnoses],
             "targets_tested": self.targets_tested,
             "errors": self.errors,
+            "inputs_tested": self.inputs_tested,
+            "skipped_writes": self.skipped_writes,
+            "skipped_scope": self.skipped_scope,
+            "interrupted": self.interrupted,
+            "browser_available": self.browser_available,
             "cleanup": self.cleanup,
             "blind_deliveries": self.blind_deliveries,
         }

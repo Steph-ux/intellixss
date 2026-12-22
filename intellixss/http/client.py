@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import random
+import socket
 import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
@@ -26,6 +27,39 @@ _MAX_PACING_CREDIT = 0.02
 # written with them, and DELETE because a cleanup phase must not be the only
 # code that knows the list.
 _UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
+
+def transport_kwargs(config: Config) -> Dict[str, Any]:
+    """aiohttp request options that depend on how the user reaches the target."""
+    kwargs: Dict[str, Any] = {}
+    if config.proxy:
+        kwargs["proxy"] = config.proxy
+    if not config.verify_tls:
+        kwargs["ssl"] = False
+    return kwargs
+
+
+def describe_error(exc: BaseException, timeout: float) -> str:
+    """Why a request got no answer, in words, with the flag that would help."""
+    if isinstance(exc, asyncio.TimeoutError):
+        return f"No answer within {timeout:g} s. The site may be slow: try --timeout 30."
+    if isinstance(exc, aiohttp.ClientProxyConnectionError):
+        return "The proxy does not answer. Check --proxy and that it is running."
+    if isinstance(exc, aiohttp.ClientHttpProxyError):
+        return f"The proxy refused to open the connection (HTTP {exc.status})."
+    if isinstance(exc, aiohttp.ClientConnectorCertificateError):
+        return "The TLS certificate is not trusted. For a test site, add --insecure."
+    if isinstance(exc, aiohttp.ClientSSLError):
+        return "The TLS handshake failed. If the site is plain HTTP, use http:// in the URL."
+    if isinstance(exc, aiohttp.ClientConnectorError):
+        if isinstance(exc.os_error, socket.gaierror):
+            return f"The host name {exc.host} was not found. Check the spelling of the URL."
+        if isinstance(exc.os_error, ConnectionRefusedError):
+            return f"{exc.host}:{exc.port} refused the connection. Is the server running?"
+        return f"Could not connect to {exc.host}:{exc.port} ({exc.os_error.strerror or 'no route'})."
+    if isinstance(exc, aiohttp.InvalidURL):
+        return "The URL is not valid."
+    return f"The connection failed ({type(exc).__name__})."
 
 
 def writes_allowed(config: Config) -> bool:
@@ -98,6 +132,8 @@ class HttpClient:
         self.requests = 0
         self.rate_limited = 0
         self.retries = 0
+        # Why the most recent failed request got no answer, for the user.
+        self.last_error = ""
         # Writes the read-only gate refused. A scan that reports zero findings
         # can be distinguished from a scan that was silently prevented from
         # probing the write paths at all.
@@ -200,6 +236,7 @@ class HttpClient:
             self.writes_refused += 1
             return (0, "", {}, url)
         attempts = max(0, int(self.config.retries)) + 1
+        transport = transport_kwargs(self.config)
         last = (0, "", {}, url)
         for attempt in range(attempts):
             await self._throttle()
@@ -215,6 +252,7 @@ class HttpClient:
                     "url": url,
                     "headers": req_headers or None,
                     "allow_redirects": allow_redirects,
+                    **transport,
                 }
                 if method.upper() == "GET" and params is not None:
                     kwargs["params"] = params
@@ -238,11 +276,11 @@ class HttpClient:
                         await asyncio.sleep(0.4 * (2**attempt) + random.uniform(0, 0.2))
                         continue
                     return last
-            except asyncio.TimeoutError:
-                last = (0, "", {}, url)
-            except aiohttp.ClientError:
+            except (asyncio.TimeoutError, aiohttp.ClientError) as exc:
+                self.last_error = describe_error(exc, self.config.timeout)
                 last = (0, "", {}, url)
             except Exception as exc:  # defensive: never crash a scan
+                self.last_error = describe_error(exc, self.config.timeout)
                 return 0, "", {}, f"{url}#error={exc}"
             if attempt + 1 < attempts:
                 self.retries += 1

@@ -152,7 +152,7 @@ class BrowserConfirmer:
         if not self.config.use_browser:
             return False
         if not PLAYWRIGHT_AVAILABLE:
-            self._log("[-] Playwright not installed - browser confirmation disabled", "warn")
+            self._log("Playwright is not installed, so nothing can be confirmed in a browser", "warn")
             return False
         try:
             self._pw = await async_playwright().start()
@@ -165,14 +165,29 @@ class BrowserConfirmer:
                     "--disable-gpu",
                     "--disable-background-networking",
                 ],
+                proxy=(
+                    # Chromium skips the proxy for loopback unless told not to.
+                    {"server": self.config.proxy, "bypass": "<-loopback>"}
+                    if self.config.proxy
+                    else None
+                ),
             )
             self.available = True
-            self._log("[*] Browser confirmer ready (headless Chromium)", "info")
+            self._log("Browser confirmer ready (headless Chromium)", "info")
             return True
         except Exception as e:
-            self._log(f"[-] Browser init failed: {e}", "warn")
+            # Playwright's own message is a page long; its first line says it.
+            reason = (str(e).strip().splitlines() or [type(e).__name__])[0]
+            if "Executable doesn't exist" in reason:
+                reason = "Chromium is missing. Run: playwright install chromium"
+            self._log(f"The browser did not start: {reason}", "warn")
             self.available = False
             return False
+
+    async def _new_page(self):
+        return await self._browser.new_page(
+            ignore_https_errors=not self.config.verify_tls
+        )
 
     async def stop(self) -> None:
         try:
@@ -618,7 +633,7 @@ class BrowserConfirmer:
                 return marker.lower() in (dialog_msg or "").lower()
 
             try:
-                page = await self._browser.new_page()
+                page = await self._new_page()
                 page.on("dialog", on_dialog)
                 page.on("request", on_request)
                 self.navigations += 1
@@ -965,7 +980,7 @@ class BrowserConfirmer:
                 except Exception:
                     pass
 
-            page = await self._browser.new_page()
+            page = await self._new_page()
             try:
                 page.on("dialog", on_dialog)
                 page.on("request", on_request)
@@ -1377,7 +1392,7 @@ class BrowserConfirmer:
                     pass
 
             try:
-                page = await self._browser.new_page()
+                page = await self._new_page()
                 page.on("dialog", on_dialog)
                 self.navigations += 1
                 try:

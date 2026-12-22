@@ -62,6 +62,10 @@ class Config:
     # Print only the summary box and the findings table, not the per-finding
     # detail panels. The full evidence still goes to the JSON and HTML reports.
     no_detail: bool = False
+    # HTTP proxy for every request, browser included (Burp, ZAP, mitmproxy).
+    proxy: str = ""
+    # Off accepts self-signed and expired certificates, for test environments.
+    verify_tls: bool = True
     output: Optional[str] = None
     html_report: Optional[str] = None
     callback_url: str = ""

@@ -22,8 +22,9 @@ from __future__ import annotations
 
 import asyncio
 import html as html_mod
+import io
+import re
 import socket
-import subprocess
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -73,28 +74,50 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
-def run_scanner(url: str) -> str:
-    proc = subprocess.run(
-        [
-            sys.executable, "intellixss.py",
-            "-u", url,
-            "--html", str(DOCS / "_report.html"),
-            "-r", "8",
-            "--no-detail",
-        ],
-        capture_output=True, text=True, encoding="utf-8", errors="replace",
-        cwd=str(ROOT),
-    )
-    return proc.stdout + proc.stderr
+def run_scanner(args: list, width: int = 96) -> str:
+    """Run the CLI in a pseudo-terminal and return what stays on screen."""
+    import os
+    import pty
+
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.environ.update(TERM="xterm-256color", COLUMNS=str(width))
+        os.chdir(ROOT)
+        os.execv(sys.executable, [sys.executable, "intellixss.py", *args])
+    chunks = []
+    while True:
+        try:
+            data = os.read(fd, 65536)
+        except OSError:  # the child closed its side
+            break
+        if not data:
+            break
+        chunks.append(data)
+    os.waitpid(pid, 0)
+    text = b"".join(chunks).decode("utf-8", "replace")
+    # Drop the frames of the progress line, which erases itself.
+    text = re.sub(r"[^\n]*\n(\r|\x1b\[\?25h)*\x1b\[1A(\r)?\x1b\[2K", "", text)
+    text = re.sub(r"[^\n]*\x1b\[2K", "", text)
+    return re.sub(r"\x1b\[\?25[lh]|\r", "", text)
+
+
+def ansi_to_html(text: str, width: int) -> str:
+    from rich.console import Console
+    from rich.terminal_theme import MONOKAI
+    from rich.text import Text
+
+    console = Console(record=True, width=width, file=io.StringIO(), highlight=False)
+    console.print(Text.from_ansi(text), soft_wrap=True)
+    return console.export_html(inline_styles=True, code_format="{code}", theme=MONOKAI)
 
 
 TERMINAL_HTML = """<!doctype html>
 <meta charset="utf-8">
 <style>
-  body {{ margin:0; background:#0b0f17; }}
+  body {{ margin:0; background:#0d1117; }}
   .win {{ font: 13px/1.45 "Cascadia Mono", Consolas, monospace;
           background:#0d1117; color:#c9d1d9; border-radius:10px;
-          padding:14px 16px 18px; width:1180px; box-sizing:border-box; }}
+          padding:14px 16px 18px; width:860px; box-sizing:border-box; }}
   .bar {{ display:flex; gap:7px; margin-bottom:12px; }}
   .dot {{ width:11px; height:11px; border-radius:50%; }}
   pre {{ margin:0; white-space:pre-wrap; word-break:break-word; }}
@@ -117,7 +140,7 @@ def png(page_body: str, out: Path, width: int = 1212) -> None:
     tmp.write_text(page_body, encoding="utf-8")
     with sync_playwright() as p:
         b = p.chromium.launch()
-        pg = b.new_page(viewport={"width": width, "height": 800},
+        pg = b.new_page(viewport={"width": width, "height": 200},
                         device_scale_factor=2)
         pg.goto(tmp.as_uri())
         pg.screenshot(path=str(out), full_page=True)
@@ -136,25 +159,20 @@ def main() -> int:
     )
     print(f"demo app on http://127.0.0.1:{port}")
     try:
-        output = run_scanner(url)
+        output = run_scanner(
+            [url, "--html", str(DOCS / "_report.html"), "-r", "8", "--no-detail"]
+        )
     finally:
         srv.shutdown()
 
-    # Strip ANSI colour so the capture reads in one style, and the absolute
-    # path of this machine: a public README should not carry a local directory.
-    import re
-
-    clean = re.sub(r"\x1b\[[0-9;]*m", "", output)
-    clean = re.sub(
-        r"^HTML report\s+->.*$", "HTML report  -> docs/report.html", clean,
-        flags=re.MULTILINE,
-    )
-    clean = clean.replace(str(ROOT), ".")
-    # Normalise the ephemeral port to a stable, readable host in the image.
-    clean = clean.replace(f"127.0.0.1:{port}", "demo.local")
-    body = html_mod.escape(clean).replace("\n", "<br>")
-    png(TERMINAL_HTML.format(body=body), DOCS / "console.png")
-    print(f"docs/console.png ({len(clean.splitlines())} lines)")
+    # Normalise the ephemeral port to a stable, readable host, and leave the
+    # local directory out of a public image.
+    output = output.replace(f"127.0.0.1:{port}", "demo.local")
+    output = output.replace(str(DOCS / "_report.html"), "report.html").strip()
+    command = "$ intellixss 'http://demo.local/?name=x&title=x&note=x&user=x' --html report.html"
+    body = html_mod.escape(command) + "\n\n" + ansi_to_html(output, 96)
+    png(TERMINAL_HTML.format(body=body), DOCS / "console.png", width=860)
+    print(f"docs/console.png ({len(output.splitlines())} lines)")
 
     report = DOCS / "_report.html"
     if report.exists():
