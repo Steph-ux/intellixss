@@ -18,6 +18,8 @@ from intellixss import encode as encode_mod
 _TRANSIENT = {429, 502, 503, 504}
 # Statuses that signal "slow down"
 _BACKOFF = {429, 503}
+# How much timer lateness (seconds) the pacer may win back on the next request.
+_MAX_PACING_CREDIT = 0.02
 
 # Methods that change state on the target. A read-only scan sends none of them.
 # PUT and PATCH are included because the API sinks the scanner probes are
@@ -81,7 +83,8 @@ class HttpClient:
         self.config = config
         self._session = session
         self._owns_session = session is None
-        self._last_request = 0.0
+        # Earliest time the next request may leave (monotonic clock).
+        self._next_slot = 0.0
         self._lock = asyncio.Lock()
         self.extra_headers = dict(extra_headers or {})
         self.cookies = dict(cookies or {})
@@ -329,19 +332,26 @@ class HttpClient:
             self._rate = min(self._rate_cap, self._rate + 0.1)
 
     async def _throttle(self) -> None:
-        if self.config.adaptive_throttle:
-            now = time.monotonic()
-            if now < self._backoff_until:
-                await asyncio.sleep(self._backoff_until - now)
-        if self._rate <= 0:
-            return
+        """Wait for this request's turn. Only the departure is serialized.
+
+        Requests overlap in flight; the lock spaces out when they leave. The
+        backoff is re-read after every sleep, so requests already queued when a
+        429 lands wait it out too instead of being sent into it.
+        """
         async with self._lock:
-            min_interval = 1.0 / self._rate
-            now = time.monotonic()
-            wait = self._last_request + min_interval - now
-            if wait > 0:
-                await asyncio.sleep(wait)
-            self._last_request = time.monotonic()
+            while True:
+                ready = self._next_slot
+                if self.config.adaptive_throttle:
+                    ready = max(ready, self._backoff_until)
+                now = time.monotonic()
+                if now >= ready:
+                    break
+                await asyncio.sleep(ready - now)
+            # Schedule from the slot, not from the wake-up: a timer always fires
+            # a little late, and adding that to every interval keeps the scan
+            # below the rate it was given. The credit is capped so an idle
+            # period never turns into a burst.
+            self._next_slot = max(ready, now - _MAX_PACING_CREDIT) + 1.0 / self._rate
 
 
 def _set_query_param(url: str, param: str, value: str) -> str:

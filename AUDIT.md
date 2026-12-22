@@ -201,7 +201,39 @@ endpoints) scanned by IntelliXSS end-to-end with the browser.
   (`discovery/targets.py`, `tests/test_discovery_bundle_read_sinks.py`.)
 
 **Open / not yet done.** postMessage/`message`-event sources (static + browser
-seeding), GraphQL argument typing beyond `String`, a token-bucket HTTP throttle
-(current global-lock throttle serializes requests at the rate limit), robots/
-sitemap seeding, and a larger `--aggressive` parameter wordlist are identified
-and scoped but not implemented in this pass.
+seeding), GraphQL argument typing beyond `String`, and a larger `--aggressive`
+parameter wordlist.
+
+## 6. Request budget and crawl coverage
+
+At a fixed rate limit the only way to go faster is to send fewer requests, so
+this pass measured what the scanner sends, from the server's side. Test site: 15
+linked pages, 15 parameters (10 escaped, 5 vulnerable), 150 ms latency, 20 req/s.
+
+| | before | after |
+|---|---|---|
+| Requests received by the server, browser off | 154 | 116 |
+| Requests reported by the scanner, browser off | 70 | 116 |
+| Discovery time | 4.8 s | 2.7 s |
+| Full scan, browser on | 15.2 s | 10.9 s |
+| Findings confirmed | 5/5 | 5/5 |
+
+On `bench/range.py` the results are unchanged (12/12 confirmed, no false
+positive) and so is the cost (541 and 534 requests): the saving comes from
+correctly escaped parameters, which are rare there and common on real sites.
+
+* **Script payloads were sent into plain text.** `1;alert(1)` echoed once
+  between two tags cannot execute. Those payloads are no longer sent; anything
+  that could decode into markup, and any value echoed more than once, still is.
+* **The request count was wrong.** It was tallied by hand per stage and missed
+  payload, crawl and stored requests. It is now read from the HTTP client.
+* **The crawl fetched one page at a time.** It now fetches `--workers` pages at
+  once, under the same rate limit.
+* **`--crawl` starts from `robots.txt` and the sitemaps too**, capped at half the
+  page budget and restricted to the scan's own scope.
+* **`--crawl` followed logout links**, ending an authenticated session mid-scan.
+  It no longer does.
+* **A 429 did not hold back requests already queued.** They now wait it out.
+
+Correction to section 5: its open list said the throttle serialized requests. It
+only spaced out their departure; they already overlapped in flight.

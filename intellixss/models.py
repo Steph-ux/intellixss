@@ -240,6 +240,7 @@ class ContextAnalysis:
     quote_char: str = ""  # '"' or "'" when inside a quoted attribute
     tag_name: str = ""  # enclosing tag when detectable
     attr_name: str = ""  # enclosing attribute when detectable
+    reflections: int = 0  # echoes of the canary in the page (0 = not counted)
     decodes_once: bool = False  # app URL-decodes input once before echoing
     csp: Optional["_CspInfo"] = None
 

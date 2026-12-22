@@ -494,6 +494,10 @@ class Scanner:
         finally:
             await self.browser.stop()
             result.stats.finished_at = time.monotonic()
+            # Counted where requests are sent. Per-stage tallies missed every
+            # payload, crawl and stored request, and under-reported by half.
+            if self._client is not None:
+                result.stats.requests = self._client.requests
 
         confirmed = sum(1 for f in result.findings if f.browser_confirmed)
         if getattr(self.browser, "_spent", None):
@@ -1007,7 +1011,6 @@ class Scanner:
         # is nothing to render and the caller falls through to its diagnosis.
         probe_value = "1"
         _st, body, _hdrs, _fin = await self._inject(client, target, param, probe_value)
-        result.stats.requests += 1
         if not body or probe_value not in body:
             return False
         # Locate the pseudo-URL that carries our value. A ``javascript:``
@@ -1232,8 +1235,6 @@ class Scanner:
         # per-host budget is what decides whether those get confirmed at all.
         payload = route_probe_payload(marker)
         url = set_hash_query_param(target.url, param, payload)
-        async with lock:
-            result.stats.requests += 1
         try:
             br = await asyncio.wait_for(
                 self.browser.confirm(
@@ -1305,8 +1306,6 @@ class Scanner:
         # route.
         canary = "ixhcanary9"
         st, body, _hdrs, final = await self._inject(client, target, param, canary)
-        async with lock:
-            result.stats.requests += 1
         if not st or not body or canary not in body:
             return False
         if not (self.config.use_browser and self.browser.available):
@@ -1333,7 +1332,6 @@ class Scanner:
                 client, target, param, payload
             )
             async with lock:
-                result.stats.requests += 1
                 result.stats.payloads_sent += 1
             if not st2 or payload not in (body2 or ""):
                 continue
@@ -1382,8 +1380,6 @@ class Scanner:
             self._source_dom_done.add(key)
 
         status, body, _hdrs, final = await client.request("GET", target.url)
-        async with lock:
-            result.stats.requests += 1
         if not status or not body:
             return
 
@@ -1531,7 +1527,6 @@ class Scanner:
         # 1) Canary - is this parameter reflected at all?
         canary = f"ixc{uid}"
         st, body, hdrs, final_url = await self._inject(client, target, param, canary)
-        result.stats.requests += 1
         # Kept before the reflection gate: a parameter can be dead as markup
         # and alive as a DOM source, and which one applies is decided below.
         response_body = body
@@ -1582,7 +1577,6 @@ class Scanner:
         result.stats.reflections += 1
         probe = build_probe_string(uid)
         st_p, body_p, hdrs_p, _ = await self._inject(client, target, param, probe)
-        result.stats.requests += 1
         char_probe = analyze_char_probe(param, uid, body_p or "")
 
         # 3) Context (HTML5 state machine over the reflection)
@@ -1610,6 +1604,7 @@ class Scanner:
             attr_name=hit.attr_name,
             csp=analyze_csp(hdrs_p or hdrs),
             notes=list(hit.notes),
+            reflections=len(hit.occurrences),
         )
 
         # 4) Filters
@@ -2037,7 +2032,6 @@ class Scanner:
         for name in _TAG_CANDIDATES:
             probe = f"<{name} ixptag=1>x</{name}>"
             st, body, _h, _f = await self._inject(client, target, param, probe)
-            result.stats.requests += 1
             if st == 0 or not body:
                 continue
             if probe in body:
@@ -2077,7 +2071,6 @@ class Scanner:
                     st, body, _h, _f = await self._inject(
                         client, target, param, probe
                     )
-                    result.stats.requests += 1
                     if st == 0 or not body:
                         continue
                     if probe in body:
@@ -2090,7 +2083,6 @@ class Scanner:
                 continue
             probe = f"<{tag} ixp{marker} {event}=alert(1)>"
             st, body, _h, _f = await self._inject(client, target, param, probe)
-            result.stats.requests += 1
             if st == 0 or not body:
                 continue
             if probe in body:
@@ -2220,8 +2212,6 @@ class Scanner:
         for ch in needed:
             payload = single_char_probe(uid, ch)
             _st, body, _hdrs, _fin = await self._inject(client, target, param, payload)
-            if result is not None:
-                result.stats.requests += 1
             anchor = _nth_occurrence(body or "", f"S{uid}A", rank)
             verdict = measure_single_char(param, uid, ch, body or "", anchor)
             verdicts[ch] = verdict
@@ -2251,7 +2241,6 @@ class Scanner:
         finding = None
         for url in pages:
             st, body, _, final_url = await client.inject(url, "#fragment", "1", method="GET")
-            result.stats.requests += 1
             if not (st and body):
                 continue
             analysed_url = final_url or url
@@ -2554,6 +2543,37 @@ def _needs_blocked_chars(payload: str, blocked: set, script_escape_blocked: set)
     return True
 
 
+# Contexts where the HTML parser reads the value as text: only markup changes
+# that, so a payload has to be able to open or close a tag.
+_TEXT_CONTEXTS = frozenset(
+    {
+        InjectionContext.HTML_TEXT,
+        InjectionContext.HTML_COMMENT,
+        InjectionContext.TEXTAREA,
+        InjectionContext.TITLE,
+        InjectionContext.RAWTEXT_XMP,
+        InjectionContext.RAWTEXT_IFRAME,
+        InjectionContext.RAWTEXT_NOEMBED,
+        InjectionContext.RAWTEXT_NOFRAMES,
+        InjectionContext.NOSCRIPT,
+    }
+)
+
+
+def _inert_as_text(payload: str, ctx: ContextAnalysis) -> bool:
+    """True when *payload* can only ever be displayed, never executed.
+
+    ``1;alert(1)`` echoed between two tags is a sentence: no filter behaviour
+    turns it into code. Anything that could still become a ``<`` after a decode
+    (entity, percent, backslash escape, non-ASCII lookalike) or that a template
+    engine could evaluate (``{``) is kept, and so is everything when the value
+    is echoed more than once, because the other echo may sit in a script.
+    """
+    if ctx.context not in _TEXT_CONTEXTS or ctx.reflections != 1:
+        return False
+    return payload.isascii() and not any(c in payload for c in "<&%\\{")
+
+
 def _viable_candidates(
     payloads: List[str], ctx: ContextAnalysis, limit: int = 8
 ) -> List[str]:
@@ -2628,6 +2648,7 @@ def _viable_candidates(
         p
         for p in payloads
         if not _needs_blocked_chars(p, blocked, script_escape_blocked)
+        and not _inert_as_text(p, ctx)
     ]
     survivor_sorted = sorted(viable, key=rank)  # stable within a rank
     # Every rank class exists because the parameter may be handled in a way the

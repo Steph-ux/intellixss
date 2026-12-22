@@ -1,7 +1,7 @@
 # IntelliXSS
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](requirements.txt)
-[![Tests](https://img.shields.io/badge/tests-683%20passing-brightgreen)](#tests)
+[![Tests](https://img.shields.io/badge/tests-705%20passing-brightgreen)](#tests)
 [![PortSwigger labs](https://img.shields.io/badge/PortSwigger%20labs-29%2F30%20confirmed-brightgreen)](#accuracy)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
@@ -80,7 +80,7 @@ report       console, JSON, HTML - all scored from the same CVSS table
 | `--max-confirm` | Browser navigations per host (default 12) |
 | `--write` | Allow `POST`/`PUT`/`PATCH`/`DELETE` payloads. Off by default |
 | `--deep` | Also run header, redirect, JSON, GraphQL and upload plugins |
-| `--crawl` | Follow same-origin links from the seed and scan each page's own forms and parameters (depth `--crawl-depth`, default 2) |
+| `--crawl` | Follow same-origin links from the seed and scan each page's own forms and parameters (depth `--crawl-depth`, default 2). Also starts from the pages listed in `robots.txt` and the sitemaps, and never follows a logout link |
 | `--blind URL` | Deliver out-of-band beacon payloads to a collaborator host (interactsh/OAST, XSS Hunter, Burp). Delivered, not confirmed - watch your listener |
 | `--blind-header` | With `--blind`, also inject beacons into request headers |
 | `-a` / `--aggressive` | Keep going after a hit: all payloads, all parameters |

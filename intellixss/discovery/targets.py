@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
+import html as html_mod
 import json
 import re
 import urllib.request
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Optional, Set, Tuple
 from urllib.parse import parse_qs, parse_qsl, urljoin, urlparse, urlunparse
 
 from intellixss.config import Config
@@ -36,6 +38,10 @@ _SKIP_EXT = re.compile(
     re.I,
 )
 _SKIP_PREFIX = re.compile(r"^(?:mailto:|tel:|javascript:|data:|#|blob:)", re.I)
+# A path segment that ends the session: /logout, /sign-out, /users/log_off.php
+_SESSION_END = re.compile(r"/(?:log|sign)[-_]?(?:out|off)(?:[/.]|$)", re.I)
+# Sitemap files read per crawl, index files included.
+_MAX_SITEMAPS = 5
 
 # Common parameter names for same-origin JSON/API endpoints that take a body.
 API_BODY_FIELDS = [
@@ -1229,6 +1235,77 @@ async def _guess_reflected_params(
 guess_reflected_params = _guess_reflected_params
 
 
+def _robots_paths(text: str) -> Tuple[List[str], List[str]]:
+    """``(paths, sitemaps)`` named by a robots.txt body.
+
+    ``Disallow`` is read as well as ``Allow``: it lists pages nothing links to.
+    A pattern (``*``, ``$``) names no single page and is skipped.
+    """
+    paths: List[str] = []
+    sitemaps: List[str] = []
+    for line in text.splitlines():
+        key, sep, value = line.split("#", 1)[0].partition(":")
+        key, value = key.strip().lower(), value.strip()
+        if not sep or not value:
+            continue
+        if key == "sitemap":
+            sitemaps.append(value)
+        elif key in ("allow", "disallow") and value.startswith("/"):
+            if "*" not in value and "$" not in value:
+                paths.append(value)
+    return paths, sitemaps
+
+
+def _sitemap_locs(text: str) -> List[str]:
+    # A regex, not an XML parser: the document is untrusted and only the text
+    # of <loc> matters, so entities and DTDs never get to be expanded.
+    return [
+        html_mod.unescape(m).strip()
+        for m in re.findall(r"<loc>\s*(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?\s*</loc>", text, re.S | re.I)
+    ]
+
+
+async def _site_map_urls(client, seed_url: str, limit: int) -> List[str]:
+    """In-scope pages the site declares in robots.txt and its sitemaps."""
+    root = urljoin(seed_url, "/")
+
+    async def _fetch(url: str) -> str:
+        try:
+            st, body, _h, _f = await client.request("GET", url)
+        except Exception:
+            return ""
+        return body if st == 200 and body else ""
+
+    paths, sitemaps = _robots_paths(await _fetch(urljoin(root, "robots.txt")))
+    found = [urljoin(root, p) for p in paths]
+    host = urlparse(seed_url).netloc
+    queue = [urljoin(root, u) for u in sitemaps] or [urljoin(root, "sitemap.xml")]
+    fetched: Set[str] = set()
+    while queue and len(fetched) < _MAX_SITEMAPS and len(found) < limit:
+        url = queue.pop(0)
+        # A sitemap may be hosted anywhere; the scan was given one host.
+        if url in fetched or urlparse(url).netloc != host:
+            continue
+        fetched.add(url)
+        text = await _fetch(url)
+        locs = [urljoin(url, u) for u in _sitemap_locs(text)]
+        if "<sitemapindex" in text.lower():
+            queue.extend(locs)
+        else:
+            found.extend(locs)
+    in_scope = [u for u in dict.fromkeys(found) if _crawlable(u, seed_url)]
+    return in_scope[:limit]
+
+
+def _crawlable(url: str, seed_url: str) -> bool:
+    if not _same_scope(url, seed_url):
+        return False
+    if _SKIP_PREFIX.match(url) or _SKIP_EXT.search(url):
+        return False
+    # Following it would end the session the rest of the scan depends on.
+    return not _SESSION_END.search(urlparse(url).path)
+
+
 async def _crawl_pages(client, seed_url, seed_page_url, seed_body, config, add, pages_out=None) -> None:
     """BFS same-origin links from the seed, extracting each page's own inputs.
 
@@ -1237,70 +1314,76 @@ async def _crawl_pages(client, seed_url, seed_page_url, seed_body, config, add, 
     usage - all fed through *add*, which applies the same scope and dedupe rules
     as the seed pass. Bounded by ``max_crawl_depth`` and ``max_urls`` so a large
     site cannot run away with the scan.
+
+    The first level also takes the pages robots.txt and the sitemaps declare.
+    They come after the page's own links and get at most half the page budget,
+    so a sitemap of near-identical articles cannot crowd out navigation.
+
+    A level is fetched ``workers`` pages at a time and processed in order, so
+    the result does not depend on which response lands first.
     """
     max_pages = max(1, int(getattr(config, "max_urls", 40)))
     max_depth = max(1, int(getattr(config, "max_crawl_depth", 2)))
+    workers = max(1, int(getattr(config, "workers", 1)))
     visited = {seed_url.split("#")[0], (seed_page_url or seed_url).split("#")[0]}
 
-    def _enqueue(frontier, body, base, depth):
-        if depth > max_depth:
-            return
-        for link in extract_links(body, base):
-            lu = link.split("#")[0]
-            if lu in visited:
-                continue
-            if not _same_scope(link, seed_url):
-                continue
-            if _SKIP_PREFIX.match(link) or _SKIP_EXT.search(link):
-                continue
-            frontier.append((lu, depth))
+    def _add_query_link(link: str) -> None:
+        params = extract_params_from_url(link)
+        if params:
+            add(ScanTarget(url=link, method="GET", params=params, source="crawl_link"))
 
-    frontier: List[tuple] = []
-    _enqueue(frontier, seed_body, seed_page_url, 1)
+    declared = await _site_map_urls(client, seed_url, max(1, max_pages // 2))
+    for link in declared:
+        _add_query_link(link)
 
-    while frontier and len(visited) < max_pages:
-        url_c, depth = frontier.pop(0)
-        if url_c in visited:
-            continue
-        visited.add(url_c)
+    level = [u for u in extract_links(seed_body, seed_page_url) if _crawlable(u, seed_url)]
+    level += declared
+
+    async def _fetch(url: str):
         try:
-            st, body_c, _h, fin = await client.request("GET", url_c)
+            return await client.request("GET", url)
         except Exception:
-            continue
-        if not st or not body_c:
-            continue
-        pu = fin or url_c
-        if pages_out is not None:
-            # Every crawled page is a place a stored record could render, even
-            # one with no parameter of its own (a /posts listing). The stored
-            # pass reads these back looking for its marker.
-            pages_out.add(pu.split("#")[0])
-        for form_t in extract_forms(body_c, pu):
-            add(form_t)
-            for name in form_t.params:
-                if name.lower() in _STRUCTURAL_FIELD_NAMES:
+            return None
+
+    for depth in range(1, max_depth + 1):
+        pending: List[str] = []
+        for link in level:
+            page = link.split("#")[0]
+            if page not in visited and len(visited) < max_pages:
+                visited.add(page)
+                pending.append(page)
+        level = []
+        for i in range(0, len(pending), workers):
+            batch = pending[i : i + workers]
+            for url_c, res in zip(batch, await asyncio.gather(*map(_fetch, batch))):
+                if not res or not res[0] or not res[1]:
                     continue
-                add(
-                    ScanTarget(
-                        url=pu.split("#")[0],
-                        method="GET",
-                        params=[name],
-                        source="crawl_field_get",
-                    )
+                body_c, pu = res[1], res[3] or url_c
+                level.extend(
+                    _process_page(body_c, pu, seed_url, add, _add_query_link, pages_out)
                 )
-        for link in extract_links(body_c, pu):
-            if not _same_scope(link, seed_url) or _SKIP_PREFIX.match(link) or _SKIP_EXT.search(link):
+
+
+def _process_page(body, page_url, seed_url, add, add_query_link, pages_out) -> List[str]:
+    """Offer one crawled page's inputs to *add*; return the links to follow."""
+    page = page_url.split("#")[0]
+    if pages_out is not None:
+        # Every crawled page is a place a stored record could render, even
+        # one with no parameter of its own (a /posts listing). The stored
+        # pass reads these back looking for its marker.
+        pages_out.add(page)
+    for form_t in extract_forms(body, page_url):
+        add(form_t)
+        for name in form_t.params:
+            if name.lower() in _STRUCTURAL_FIELD_NAMES:
                 continue
-            params = extract_params_from_url(link)
-            if params:
-                add(ScanTarget(url=link, method="GET", params=params, source="crawl_link"))
-        if _detect_fragment_usage(body_c):
-            add(
-                ScanTarget(
-                    url=pu.split("#")[0], method="GET", params=["#fragment"], source="crawl_fragment"
-                )
-            )
-        _enqueue(frontier, body_c, pu, depth + 1)
+            add(ScanTarget(url=page, method="GET", params=[name], source="crawl_field_get"))
+    links = [u for u in extract_links(body, page_url) if _crawlable(u, seed_url)]
+    for link in links:
+        add_query_link(link)
+    if _detect_fragment_usage(body):
+        add(ScanTarget(url=page, method="GET", params=["#fragment"], source="crawl_fragment"))
+    return links
 
 
 async def discover_targets(
