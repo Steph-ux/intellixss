@@ -2,7 +2,7 @@
 
 The engine proves execution by seeing *its* marker come back. The plugins used
 to pass ``alert(1)``: no marker, so ``confirm`` accepted any dialog the page
-happened to raise and the plugin credited it at 0.95 — the same number a causal
+happened to raise and the plugin credited it at 0.95 - the same number a causal
 confirmation gets.
 
 The contract pinned here is that every plugin builds its payload from a unique

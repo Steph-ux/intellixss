@@ -59,12 +59,19 @@ class Config:
     guess_params: bool = False
     verbose: bool = False
     silent: bool = False
+    # Print only the summary box and the findings table, not the per-finding
+    # detail panels. The full evidence still goes to the JSON and HTML reports.
+    no_detail: bool = False
+    # HTTP proxy for every request, browser included (Burp, ZAP, mitmproxy).
+    proxy: str = ""
+    # Off accepts self-signed and expired certificates, for test environments.
+    verify_tls: bool = True
     output: Optional[str] = None
     html_report: Optional[str] = None
     callback_url: str = ""
     # Out-of-band (blind) XSS: an operator-controlled collaborator host
     # (interactsh / OAST, XSS Hunter, Burp Collaborator). When set, beacon
-    # payloads are delivered to injection points and recorded as deliveries —
+    # payloads are delivered to injection points and recorded as deliveries -
     # never auto-confirmed, since the scanner cannot observe an OOB hit.
     blind_url: str = ""
     blind_header: bool = False  # also inject blind beacons into request headers

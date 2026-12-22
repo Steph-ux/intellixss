@@ -1,4 +1,4 @@
-"""File upload XSS (SVG/HTML polyglot) — discover forms + upload + browser confirm."""
+"""File upload XSS (SVG/HTML polyglot) - discover forms + upload + browser confirm."""
 
 from __future__ import annotations
 

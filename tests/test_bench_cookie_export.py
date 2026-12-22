@@ -3,7 +3,7 @@
 The module read its session export at import time, from a hard-coded Windows
 path (``D:\\tmp\\cookie.py``). On any other machine that made the module
 unimportable, so ``pytest`` could not even collect ``test_bench_merge`` and
-``--list`` — which scans nothing — demanded a session it never sends.
+``--list`` - which scans nothing - demanded a session it never sends.
 
 These tests pin the corrected contract: importing and listing are free, a
 missing export is one clear line naming the path and the override, and a

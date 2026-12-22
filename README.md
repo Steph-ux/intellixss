@@ -1,7 +1,7 @@
 # IntelliXSS
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](requirements.txt)
-[![Tests](https://img.shields.io/badge/tests-283%20passing-brightgreen)](#tests)
+[![Tests](https://img.shields.io/badge/tests-728%20passing-brightgreen)](#tests)
 [![PortSwigger labs](https://img.shields.io/badge/PortSwigger%20labs-29%2F30%20confirmed-brightgreen)](#accuracy)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
@@ -17,34 +17,43 @@ list.
 ## Install
 
 ```bash
-pip install -r requirements.txt
-playwright install chromium      # required for browser confirmation
+pip install .
+playwright install chromium      # the browser that proves the findings
 ```
+
+This adds the `intellixss` command. Without installing, `python intellixss.py`
+takes the same arguments.
 
 ## Quick start
 
 ```bash
-# Path-scoped scan
-python intellixss.py -u https://target/app/page?id=1
-
-# Whole site, deep plugins, both reports
-python intellixss.py -u https://target/ --deep -w 6 -r 6 -o report.json --html report.html
-
-# Machine-readable output on stdout
-python intellixss.py -u https://target/ --json > report.json
-
-# Recon pipeline: feed URLs on stdin (deduplicated, comments skipped)
-gau target.com | python intellixss.py --pipe --json > report.json
-cat urls.txt | python intellixss.py --json      # stdin auto-detected when piped
-gau target.com | python intellixss.py --jsonl | jq -r 'select(.severity=="high")'
-
-# Authenticated
-python intellixss.py -u https://app/ --cookie 'session=abc'
-python intellixss.py -u https://app/ --bearer eyJ...
-python intellixss.py -u https://app/ --basic user:pass
-python intellixss.py -u https://app/ --login-url /login --username u --password p
-python intellixss.py -u https://app/ --header 'X-Api-Key: secret'
+intellixss 'https://site.com/page?id=1'
 ```
+
+![Console output of a scan](docs/console.png)
+
+Each finding says whether a browser really ran the payload, gives a link that
+reproduces it, and how to fix it. What was tested and held, and what was left
+out of the scan, is listed too.
+
+```bash
+# Whole site, with a report to share
+intellixss https://site.com --crawl --html report.html
+
+# Behind a login
+intellixss https://site.com --cookie 'session=abc'
+intellixss https://site.com --login-url /login --username u --password p
+
+# Through Burp or ZAP, or on a test site with a self-signed certificate
+intellixss https://site.com --proxy http://127.0.0.1:8080 --insecure
+
+# A list of URLs, one JSON object per finding
+cat urls.txt | intellixss --jsonl | jq -r 'select(.severity=="high") | .url'
+```
+
+Ctrl-C stops the scan and still prints and saves what was found so far.
+
+![HTML report produced by the same scan](docs/report.png)
 
 ## How a scan proceeds
 
@@ -67,30 +76,27 @@ report       console, JSON, HTML - all scored from the same CVSS table
 
 | Flag | Meaning |
 |------|---------|
-| `-u` / `-l` | Target URL / file of URLs, one per line (`-l -` reads stdin) |
-| `--pipe` | Read target URLs from stdin, one per line — for recon pipelines |
-| `-o` / `--html` | JSON report path / HTML report path |
-| `--json` | Serialised result on stdout and nothing else |
-| `--jsonl` | Stream one compact JSON object per finding as each URL completes (line-delimited) |
-| `-w` / `-r` | Workers (default 4) / requests per second (default 4) |
-| `--timeout` / `--retries` | Per-request timeout / transient retries |
-| `--max-payloads` | Payloads per parameter per stage (default 25) |
-| `--no-adaptive` | Do not back off on 429/503 |
-| `--browser` / `--no-browser` | Enable / skip Playwright confirmation (default on) |
-| `--max-confirm` | Browser navigations per host (default 12) |
+| `URL ...` / `-u` / `-l FILE` | What to scan. `site.com` works, https is assumed. Piped URLs are read from stdin |
+| `--crawl` | Follow the site's links and test every page (depth `--crawl-depth`, default 2). Also starts from the pages listed in `robots.txt` and the sitemaps, and never follows a logout link |
+| `--guess-params` | Also try parameter names the page does not show: mined from its markup and JS, plus a dictionary |
+| `--deep` | Also test headers, redirects, JSON, GraphQL and uploads |
 | `--write` | Allow `POST`/`PUT`/`PATCH`/`DELETE` payloads. Off by default |
-| `--deep` | Also run header, redirect, JSON, GraphQL and upload plugins |
-| `--crawl` | Follow same-origin links from the seed and scan each page's own forms and parameters (depth `--crawl-depth`, default 2) |
-| `--blind URL` | Deliver out-of-band beacon payloads to a collaborator host (interactsh/OAST, XSS Hunter, Burp). Delivered, not confirmed — watch your listener |
-| `--blind-header` | With `--blind`, also inject beacons into request headers |
 | `-a` / `--aggressive` | Keep going after a hit: all payloads, all parameters |
-| `--guess-params` | Mine parameter names from the page's own markup and JS, plus a dictionary, and try the ones it never links to (proven with a canary) |
-| `-v` / `--verbose` | Character survival and per-technique decisions |
-| `-s` / `--silent` | Findings only |
-| `--version` | Print the version |
+| `--no-browser` | Faster, but nothing is confirmed |
+| `--blind URL` / `--blind-header` | Send payloads that call back to your listener (interactsh, XSS Hunter, Burp), in request headers too |
+| `--html FILE` / `-o FILE` | HTML report / JSON report. Several URLs share one report |
+| `--json` / `--jsonl` | JSON on stdout and nothing else / one object per finding, as they come |
+| `--no-detail` / `-s` / `-v` | One line per finding / findings only / evidence and every step |
+| `--cookie`, `--bearer`, `--basic`, `--header` | Authenticate the scan |
+| `--login-url`, `--username`, `--password` | Submit a login form first |
+| `--proxy URL` | Send everything through a proxy, browser included |
+| `-k` / `--insecure` | Accept untrusted TLS certificates |
+| `-r` / `-w` | Requests per second (default 4) / inputs tested at once (default 4) |
+| `--timeout` / `--retries` / `--no-adaptive` | Seconds to wait (default 12) / retries / do not slow down on 429 and 503 |
+| `--max-payloads` / `--max-confirm` | Payloads per input and technique (default 25) / pages the browser may open per host (default 12) |
 
-Exit codes: `0` no findings, `1` findings, `2` the scan could not run. Treat
-`2` as a failure in CI, never as a clean result.
+Exit codes: `0` no findings, `1` findings, `2` the scan could not run, `130`
+interrupted. Treat `2` as a failure in CI, never as a clean result.
 
 ## Verification states
 
@@ -113,21 +119,21 @@ An encoded character is not usable syntax. If the target turns `<` into
 
 ## Blind / out-of-band XSS
 
-A blind XSS fires in a browser the scanner never drives — a support agent
+A blind XSS fires in a browser the scanner never drives - a support agent
 reading a ticket, an admin viewing a log. It cannot be confirmed here, so
 `--blind <URL>` does not pretend to: it delivers beacon payloads to an
 operator-controlled collaborator (interactsh / OAST, XSS Hunter, Burp
 Collaborator) and records each *delivery*, never a confirmation.
 
 ```bash
-python intellixss.py -u https://app/ --write --blind https://abcd.oast.pro --blind-header
+intellixss https://app/ --write --blind https://abcd.oast.pro --blind-header
 ```
 
 Every beacon carries the injection point's own unique `ixm…` marker, as both a
 path segment and a wildcard-DNS sub-domain, so when one fires out of band the
 hit on your collaborator names the exact parameter or header that carried it.
 Deliveries are listed in the console and under `blind_deliveries` in the JSON
-report, labelled `UNCONFIRMED`, and are never counted as findings — execution,
+report, labelled `UNCONFIRMED`, and are never counted as findings - execution,
 if any, happens where only your listener can see it. Writing into stored sinks
 still requires `--write`; without it only `GET` parameters and headers carry
 beacons.
@@ -135,17 +141,25 @@ beacons.
 ## What it detects
 
 - **Reflected** in HTML text, quoted and unquoted attributes, comments,
-  `<title>`, script strings, inline handlers, and inside `<script>` blocks.
-- **DOM**, where a *source* demonstrably reaches a *sink*. Taint is propagated
-  to a fixed point, so a source that never reaches a sink is not reported.
-  Sinks include `innerHTML`, `eval`, `document.write`, `insertAdjacentHTML`,
-  `script.src`, `form.action`, `iframe.src` and `location` assignment; the
-  payload is chosen per sink family.
+  `<title>`, script strings and templates, inline handlers, inside `<script>`
+  blocks, and in every raw-text element - `<textarea>`, `<xmp>`, `<iframe>`,
+  `<noembed>`, `<noframes>` and `<noscript>` - each judged by its own
+  close-then-open rule, so an inert echo inside one is never mistaken for a tag.
+- **DOM**, where a *source* demonstrably reaches a *sink*. A real
+  JavaScript parse tree runs beside the regex rules; taint is propagated to a
+  fixed point and **cleared at sanitizers** (`encodeURIComponent`,
+  `DOMPurify.sanitize`, …), so a source that never reaches a sink unencoded is
+  not reported. Sources include `location.*` (hash/search/href/pathname),
+  `document.cookie`/`referrer`/`URL`, `window.name` and web storage; sinks
+  include `innerHTML`, `eval`, `document.write`, `insertAdjacentHTML`,
+  `DOMParser.parseFromString`, `Range.createContextualFragment`,
+  `setHTMLUnsafe`, `script.src`, `form.action`, `iframe.src` and `location`
+  assignment; the payload is chosen per sink family.
 - **Browser-owned sources** (`document.referrer`, `window.name`, cookies) are
   seeded before the document parses, so the finding is proven or not.
 - **Stored**, server-side and client-side (form to render), including flows
   that need login first, and **including records that surface on a different
-  page from the one that takes the write** — a comment posted to `/comment`
+  page from the one that takes the write** - a comment posted to `/comment`
   that renders on `/posts`. The pass looks for its marker on the same-origin
   pages the site links to, so it correlates the write and the render without
   being told where the record appears (the cross-endpoint step a scanner with
@@ -182,12 +196,11 @@ payload's own unique `ixm...` marker came back. A `CLEAN` row on a lab that has
 a known exploit would be a false negative and is recorded as a defect, so the
 score cannot be raised by reporting everything as vulnerable.
 
-![Console output of a scan](docs/console.png)
-
-![HTML report produced by the same scan](docs/report.png)
-
-Both images come from a real run: `docs/console.png` is the scanner's own
-output, `docs/report.png` the report it wrote. Regenerate with
+The two images at the top come from a real run against a small local demo page (three live
+contexts - HTML text, a double-quoted attribute, a raw-text `<xmp>` - and one
+correctly-escaped parameter the scanner leaves unreported). `docs/console.png`
+is the scanner's own output, `docs/report.png` the report it wrote. Nothing is
+hand-drawn and no lab account or network is needed: regenerate with
 `python bench/screenshots.py`.
 
 ### Per-lab results
@@ -262,35 +275,37 @@ Full method, per-surface results and the reason for each miss:
 ### Versus Dalfox and XSStrike
 
 A labelled range (`bench/range.py`) points every scanner at the identical
-endpoints — ten exploitable across distinct contexts, eleven clean controls that
-reflect safely or not at all (one served under a strict CSP) — and scores each
-the same way. XSStrike is scored by its own `Efficiency` metric (a payload at
-100 = working), not its recon lines, so the comparison is fair to it. Measured
-run (`python bench/compare.py --with-xsstrike ./XSStrike`):
+endpoints - twelve exploitable across distinct contexts, thirteen clean controls
+that reflect safely or not at all (one served under a strict CSP) - and scores
+each the same way. XSStrike is scored by its own `Efficiency` metric (a payload
+at 100 = working), not its recon lines, so the comparison is fair to it.
+Measured run (`python bench/compare.py --with-xsstrike ./XSStrike`):
 
 | Scanner | Recall | Confirmed by execution | False positives | Precision | Time |
 |---------|--------|------------------------|-----------------|-----------|------|
-| **IntelliXSS** | **10/10** | **10/10** | **0/11** | **100%** | **78s** |
-| Dalfox | 10/10 | 10/10 | 8/11 | 56% | 248s |
-| XSStrike | 10/10 | 0/10 | 1/11 | 91% | 103s |
+| **IntelliXSS** | **12/12** | **12/12** | **0/13** | **100%** | **89s** |
+| Dalfox | 12/12 | 10/12 | 10/13 | 55% | 303s |
+| XSStrike | 12/12 | 0/12 | 2/13 | 86% | 141s |
 
 All three find every vulnerable endpoint. They separate on **precision** and
 **proof**, and IntelliXSS leads both:
 
-- **Dalfox** confirms its findings in a browser but reports eight reflections
-  that cannot be exploited (a stripped `<`, an escaped attribute quote, a
-  neutralised JS string, payloads inert inside `<textarea>`/`<title>`/
-  `<noscript>`/`<template>`, and one under a strict CSP): 56% precision. One —
-  the `<template>` case — it even reports as *verified*, though a real browser
-  never runs it: a confirmation that is itself wrong.
+- **Dalfox** confirms most of its findings in a browser but reports ten
+  reflections that cannot be exploited (a stripped `<`, an escaped attribute
+  quote, a neutralised JS string, a `"/"`-escaped `<\/script>`, payloads inert
+  inside `<textarea>`/`<title>`/`<noscript>`/`<template>`/`<xmp>`, and one under
+  a strict CSP): 55% precision. One - the `<template>` case - it even reports as
+  *verified*, though a real browser never runs it: a confirmation that is itself
+  wrong.
 - **XSStrike** confirms nothing (no browser, every finding reflection-only,
-  `0/10` proven) and false-positives on the strict-CSP reflection it has no way
-  to evaluate: 91% precision.
-- **IntelliXSS** reports none of the dead reflections — its headless browser and
-  per-page CSP analysis agree that inert-container, escaped, and CSP-blocked
-  reflections do not run — *and* replays all ten real ones with the payload's
-  own marker: **100% precision and 10/10 proven**, in roughly a third of
-  Dalfox's time.
+  `0/12` proven) and false-positives on the strict-CSP reflection and the inert
+  `<xmp>` control it has no way to evaluate: 86% precision.
+- **IntelliXSS** reports none of the dead reflections - its headless browser and
+  per-page CSP analysis agree that inert-container, raw-text, escaped and
+  CSP-blocked reflections do not run - *and* replays all twelve real ones with
+  the payload's own marker: **100% precision and 12/12 proven**, in under a third
+  of Dalfox's time. On the inert-`<xmp>` control it is the *only* scanner that
+  stays clean (both competitors false-positive).
 
 That is the thesis, measured: a finding is only as strong as its evidence.
 IntelliXSS is strictly better than Dalfox on precision and than XSStrike on
@@ -298,14 +313,14 @@ both precision and proof, ties only on recall (all three find every vulnerable
 endpoint), and is the fastest of the three. The precision lead over XSStrike
 comes from evidence it cannot gather: a headless browser and per-page CSP
 analysis clear reflections that do not actually run, which a character-survival
-metric with no browser flags anyway — the strict-CSP control is exactly such a
+metric with no browser flags anyway - the strict-CSP control is exactly such a
 case. Reproduce with `python bench/compare.py --with-xsstrike ./XSStrike`;
 per-endpoint results in `benchmark/comparison.md`.
 
-**Whole site, root only — the realistic test.** The table above hands each tool
+**Whole site, root only - the realistic test.** The table above hands each tool
 the exact vulnerable URL, and under that artificial condition XSStrike matches
 IntelliXSS on the reflected endpoints. The real task is a *site*:
-`bench/site_range.py` puts four XSS behind one root — three reflected (a link
+`bench/site_range.py` puts four XSS behind one root - three reflected (a link
 param, a filter param, a form two hops deep) and one stored (posted on a
 guestbook, rendered on `/posts`). Given only `http://host/`:
 
@@ -317,7 +332,7 @@ guestbook, rendered on `/posts`). Given only `http://host/`:
 
 Given a site instead of a list of exact injection points, IntelliXSS finds and
 proves every XSS; both competitors find none. This is where the reflected-endpoint
-tie with XSStrike disappears — it depended on being handed the URL, which no
+tie with XSStrike disappears - it depended on being handed the URL, which no
 real engagement does.
 
 **Discovery (root-only).** The table gives every scanner the exact vulnerable
@@ -331,21 +346,21 @@ page's parameters and forms; a single-URL scan never leaves the root, and a
 form-only crawler misses link-reachable GET params. On realistic root-only
 usage IntelliXSS reaches injection points **both** competitors miss.
 
-**Stored XSS — the class that breaks the recall tie.** Stored XSS is the most
+**Stored XSS - the class that breaks the recall tie.** Stored XSS is the most
 severe XSS class, and it is where the reflected-endpoint parity with XSStrike
 ends. Given each tool its *best* stored shot (`bench/stored_compare.py`) against
 a cross-page board (post `/comment` → render `/posts`): **IntelliXSS** detects
-it (`-u / --write --crawl` — crawls to `/posts`, correlates write with render);
-**XSStrike** cannot, by construction (no inject-here/verify-there mode) — a
+it (`-u / --write --crawl` - crawls to `/posts`, correlates write with render);
+**XSStrike** cannot, by construction (no inject-here/verify-there mode) - a
 completed miss. **Dalfox** finds it in neither mode: its dedicated `sxss` does
 not complete against this one-form board, and its normal `url` mode *does*
 complete and reports nothing on the write endpoint, the index, or the render
-page — a measured miss, not a timeout. So on a corpus that includes stored XSS,
-recall is **IntelliXSS 11/11, Dalfox 10/11, XSStrike 10/11** — a strict recall
+page - a measured miss, not a timeout. So on a corpus that includes stored XSS,
+recall is **IntelliXSS 11/11, Dalfox 10/11, XSStrike 10/11** - a strict recall
 win over **both**, since stored XSS is a class XSStrike cannot test and Dalfox
 does not find here. (Cross-page stored is reported at reflection confidence when
 the render page was already written to by an earlier stage; it browser-confirms
-otherwise, e.g. the whole-site run above — see `AUDIT.md`.)
+otherwise, e.g. the whole-site run above - see `AUDIT.md`.)
 
 ## Architecture
 
@@ -359,10 +374,11 @@ intellixss/
   http/       aiohttp client (JSON, multipart, auth, throttling)
   verify/     reflection check, Playwright confirmer (deadline-bounded)
   plugins/    stored, header, redirect, json, graphql, upload
-  report/     HTML report
+  report/     HTML report, wording and fixes shared with the terminal
   auth.py     cookies, bearer, basic, form login
   scanner/    orchestrator
-  cli.py      console rendering, JSON, exit codes
+  ui.py       terminal display: live progress, results, next steps
+  cli.py      arguments, reports, exit codes
 bench/        benchmark harness, proof renderer, README table, screenshots
 benchmark/    lab results and the proof pages
 tests/        pytest suite

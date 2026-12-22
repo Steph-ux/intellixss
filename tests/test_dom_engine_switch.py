@@ -19,7 +19,7 @@ The rule is stated once, here, and each test pins one clause of it:
 
 Clause 1 and clause 2 pull in opposite directions on a page where the regex
 analyser is *wrong*: ``const hash = 1`` produces a flow in regex and none in the
-tree. That conflict is not resolved by preference — it is recorded as such, and
+tree. That conflict is not resolved by preference - it is recorded as such, and
 the sink-level filter that resolves it lives in the caller.
 """
 
@@ -68,7 +68,7 @@ def test_a_page_with_both_kinds_reports_the_tree_flow():
     ``innerHTML`` its window also contains ``location.hash``, so it reports the
     hash and never the parameter, even though both reach the sink. The tree
     engine knows there is a hash flow. The parameter flow is therefore still
-    lost on *this* page shape — a real limitation of the regex window, recorded
+    lost on *this* page shape - a real limitation of the regex window, recorded
     here rather than papered over by a passing assertion.
     """
     js = (

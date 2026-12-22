@@ -1,6 +1,6 @@
 """Blind / out-of-band XSS payloads.
 
-A blind XSS fires somewhere the scanner never navigates — an admin panel, a
+A blind XSS fires somewhere the scanner never navigates - an admin panel, a
 support agent's inbox, a log viewer. No headless browser of ours can observe
 it, so unlike every other vector in this scanner it cannot be *confirmed* here.
 What it can do is deliver a beacon to a server the operator controls (an
@@ -9,8 +9,8 @@ injection point carried it, so when the beacon fires out of band the operator
 can trace it back to the parameter that did it.
 
 Honesty rule. A delivered blind payload is never reported as ``CONFIRMED``:
-execution was not observed. It is recorded as a *delivery* — "this beacon went
-into this parameter; watch your listener" — and nothing stronger. That keeps
+execution was not observed. It is recorded as a *delivery* - "this beacon went
+into this parameter; watch your listener" - and nothing stronger. That keeps
 the scanner's one rule intact: a finding is only as strong as its evidence.
 
 Correlation. Every payload carries the finding's unique ``ixm…`` marker twice:
@@ -74,7 +74,7 @@ def beacon_host(oob: str, marker: str) -> str:
 def build_blind_payloads(oob: str, marker: str) -> List[str]:
     """Context-spanning beacon payloads for one injection point.
 
-    Covers the common reflection contexts the way a reflected scan would — an
+    Covers the common reflection contexts the way a reflected scan would - an
     attribute/tag break-out, an inline event handler, a script-string break,
     and a bare injection for a sink that needs no break-out (stored HTML). Each
     loads ``url`` from an off-origin host so the beacon alone proves the code

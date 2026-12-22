@@ -1,7 +1,7 @@
 """Discovery of JSON endpoints: a request the bundle builds is a target.
 
 A single-page application ships no form and no endpoint in its markup. The
-only evidence of what it writes is the call its bundle makes — Angular's
+only evidence of what it writes is the call its bundle makes - Angular's
 ``this.http.put(url, body)``, the older ``$.post``, a ``fetch`` with a method.
 Reading only the document found one target on Juice Shop and missed the stored
 review sink entirely.
@@ -109,7 +109,7 @@ def test_a_path_segment_and_a_field_can_share_a_letter():
 
 
 def test_minified_body_keys_are_read_in_order():
-    """A minified body is ``{q:n.query,a:i}`` — the first key is the field.
+    """A minified body is ``{q:n.query,a:i}`` - the first key is the field.
 
     Reading the *value* instead of the key named the minified local, and the
     scanner then injected into a field the handler never read.
@@ -121,7 +121,7 @@ def test_minified_body_keys_are_read_in_order():
 
 
 def test_env_object_member_is_the_site_root():
-    """``${F$.hostServer}/rest/2fa/setup`` — a dotted origin reference.
+    """``${F$.hostServer}/rest/2fa/setup`` - a dotted origin reference.
 
     The app config object is captured directly in some classes instead of
     being copied onto the instance, so the field has no declaration to find;
@@ -163,7 +163,7 @@ def test_record_built_into_a_local_is_read_from_the_component():
 
     The service takes the ready-made record and only forwards it, so the field
     names live in the component beside it. That component is the same module,
-    one class away — the review form on Juice Shop.
+    one class away - the review form on Juice Shop.
     """
     js = (
         "class e{hostServer=o.hostServer;host=this.hostServer+`/rest/products`;"

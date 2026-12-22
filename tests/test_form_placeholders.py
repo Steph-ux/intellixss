@@ -2,7 +2,7 @@
 
 The lab's comment form validates the whole record and answers 400 naming the
 field it dislikes. Filling an address field with ``test`` makes every POST fail
-before the record is stored, so no field on that form can be tested — the scan
+before the record is stored, so no field on that form can be tested - the scan
 reports the parameter as blocked when the handler never even saw a value.
 """
 
@@ -11,7 +11,7 @@ from intellixss.discovery.targets import extract_forms
 PAGE = "https://t.test/post?postId=1"
 
 # The real shape: the address field declares no type, and no field is marked
-# required — the validator lives behind the handler.
+# required - the validator lives behind the handler.
 FORM = """
 <form action="/post/comment" method="POST">
   <input name="csrf" value="tok">

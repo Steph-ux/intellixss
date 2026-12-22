@@ -3,8 +3,8 @@
 The audit found that writes are broader than the documentation says: the stored
 pass runs on every scan, with no switch, and the upload, JSON and GraphQL
 plugins post too. Running the scanner against a production application to look
-for reflected XSS therefore leaves records behind — reviews, feedback, uploaded
-files — with no warning and nothing that undoes them.
+for reflected XSS therefore leaves records behind - reviews, feedback, uploaded
+files - with no warning and nothing that undoes them.
 
 The rule pinned here is the one the CLI must honour:
 

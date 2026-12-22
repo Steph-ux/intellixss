@@ -61,7 +61,7 @@ def test_an_endpoint_surface_ignores_hash_route_findings():
 
 def test_a_profile_replay_sends_the_field_the_finding_names():
     # The profile form has an image URL field, and the model treats an empty
-    # value there as "no image" — which lets the role setter overwrite the
+    # value there as "no image" - which lets the role setter overwrite the
     # admin's picture and makes the write fail. A replay must carry the field
     # under test and the identity's own email, nothing the page would not send.
     payload = "<img src=x onerror=alert('ixm0000d3e8')>"

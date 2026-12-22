@@ -1,6 +1,6 @@
 """A reflection a strict CSP blocks is a lead, not a reported vulnerability.
 
-Every reflected XSS finding needs inline execution — a tag's script, an event
+Every reflected XSS finding needs inline execution - a tag's script, an event
 handler, a ``javascript:`` URL. A page served with a strict CSP
 (``script-src 'none'``) blocks all of those, so a reflection the scanner could
 not run there is not exploitable as it stands. The orchestrator reclassifies
@@ -46,7 +46,7 @@ def _serve(csp: str, header: str = "Content-Security-Policy"):
 
 def _scan(url: str):
     # No browser: findings are reflection-level, which is exactly the class the
-    # CSP reclassification governs — keeps the test fast and deterministic.
+    # CSP reclassification governs - keeps the test fast and deterministic.
     return asyncio.run(Scanner(Config(use_browser=False)).scan(url))
 
 
@@ -72,7 +72,7 @@ def test_reflection_without_csp_is_still_a_finding():
 
 def test_report_only_csp_does_not_reclassify():
     """A strict policy sent *Report-Only* blocks nothing, so the reflection
-    stays a finding — reclassifying it would hide a real XSS behind a policy
+    stays a finding - reclassifying it would hide a real XSS behind a policy
     that only reports violations."""
     srv, base = _serve(
         "default-src 'none'; script-src 'none'",
@@ -83,7 +83,7 @@ def test_report_only_csp_does_not_reclassify():
     finally:
         srv.shutdown()
     assert result.findings, (
-        "a Report-Only CSP enforces nothing — the reflection must still be reported"
+        "a Report-Only CSP enforces nothing - the reflection must still be reported"
     )
     assert not any("csp-strict" in (d.signals or []) for d in result.diagnoses)
 

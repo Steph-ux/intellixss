@@ -1,7 +1,7 @@
 """Pipe / stdin ingestion contract.
 
 The scanner has to behave the way a recon pipeline expects: ``cat urls | tool``
-should scan each URL once, in order, with comments and blanks ignored — the
+should scan each URL once, in order, with comments and blanks ignored - the
 same shape ``gau``/``waybackurls``/``katana`` emit. These tests cover the pure
 parsing helpers (no network) plus the stdin wiring in ``async_main``.
 """

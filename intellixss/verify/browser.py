@@ -101,7 +101,7 @@ _REFERRER_INIT = """
 
 # A sink that reads ``localStorage`` decodes a value the application itself
 # wrote there, not a URL parameter. The seed therefore has to be installed in
-# storage *before* the page's first script runs — Angular-style SPA routers
+# storage *before* the page's first script runs - Angular-style SPA routers
 # abort the navigation when the token is missing, so setting it after ``goto()``
 # leaves the view empty and the sink unreachable.
 _STORAGE_INIT = """
@@ -152,7 +152,7 @@ class BrowserConfirmer:
         if not self.config.use_browser:
             return False
         if not PLAYWRIGHT_AVAILABLE:
-            self._log("[-] Playwright not installed — browser confirmation disabled", "warn")
+            self._log("Playwright is not installed, so nothing can be confirmed in a browser", "warn")
             return False
         try:
             self._pw = await async_playwright().start()
@@ -165,14 +165,29 @@ class BrowserConfirmer:
                     "--disable-gpu",
                     "--disable-background-networking",
                 ],
+                proxy=(
+                    # Chromium skips the proxy for loopback unless told not to.
+                    {"server": self.config.proxy, "bypass": "<-loopback>"}
+                    if self.config.proxy
+                    else None
+                ),
             )
             self.available = True
-            self._log("[*] Browser confirmer ready (headless Chromium)", "info")
+            self._log("Browser confirmer ready (headless Chromium)", "info")
             return True
         except Exception as e:
-            self._log(f"[-] Browser init failed: {e}", "warn")
+            # Playwright's own message is a page long; its first line says it.
+            reason = (str(e).strip().splitlines() or [type(e).__name__])[0]
+            if "Executable doesn't exist" in reason:
+                reason = "Chromium is missing. Run: playwright install chromium"
+            self._log(f"The browser did not start: {reason}", "warn")
             self.available = False
             return False
+
+    async def _new_page(self):
+        return await self._browser.new_page(
+            ignore_https_errors=not self.config.verify_tls
+        )
 
     async def stop(self) -> None:
         try:
@@ -229,8 +244,8 @@ class BrowserConfirmer:
     def note_seeded_pending(self, url: str, count: int) -> None:
         """Declare that *count* seeded flows on *url*'s host still need a slot.
 
-        A seeded flow is one whose source the page itself reads — a value out of
-        ``localStorage``, a referrer, a window name — with a sink the analysis
+        A seeded flow is one whose source the page itself reads - a value out of
+        ``localStorage``, a referrer, a window name - with a sink the analysis
         has already named. Confirming it is evidence, not a guess, so its
         navigations are protected from probes that would spend them on a route
         the bundle only suggested. The protection is a count that shrinks as the
@@ -264,7 +279,7 @@ class BrowserConfirmer:
         several scan tasks at once, and a caller that only checked would let the
         next one take the same last slot.
 
-        *speculative* marks a navigation the scan has no evidence for — a route
+        *speculative* marks a navigation the scan has no evidence for - a route
         the bundle merely suggests. It may not touch the last *reserve* slots,
         which belong to confirmations of a value that was written and read back,
         so a run of guesses cannot starve the one result that is already proven.
@@ -454,7 +469,7 @@ class BrowserConfirmer:
 
         *marker* is the unique token embedded in the payload. When omitted we
         try to extract it from *payload*. Without a marker we fall back to
-        "any dialog fired during the observation window" — still useful, but
+        "any dialog fired during the observation window" - still useful, but
         reported with lower confidence by the caller.
 
         The whole probe is bounded by a wall-clock deadline: a payload that
@@ -618,7 +633,7 @@ class BrowserConfirmer:
                 return marker.lower() in (dialog_msg or "").lower()
 
             try:
-                page = await self._browser.new_page()
+                page = await self._new_page()
                 page.on("dialog", on_dialog)
                 page.on("request", on_request)
                 self.navigations += 1
@@ -637,8 +652,8 @@ class BrowserConfirmer:
                 if warm_url and warm_url != url:
                     # A stored record is not part of the handler's response: it
                     # appears when the page that renders it is opened. Load that
-                    # page first — one navigation, the one this confirmation is
-                    # charged for — then run the same ladder against the loaded
+                    # page first - one navigation, the one this confirmation is
+                    # charged for - then run the same ladder against the loaded
                     # document.
                     try:
                         await page.goto(
@@ -666,7 +681,7 @@ class BrowserConfirmer:
                         if page.url.split("#", 1)[0] != url.split("#", 1)[0]:
                             return BrowserConfirmResult(False, f"navigation_error:{e}")
 
-                # (1) Immediate dialogs — onload / onerror / parser-inserted.
+                # (1) Immediate dialogs - onload / onerror / parser-inserted.
                 # Some pages defer execution through a timer (the payload runs
                 # from a setTimeout, or an onload handler pushes it out), so
                 # watch the page for a short settle window before giving up.
@@ -701,7 +716,7 @@ class BrowserConfirmer:
                             # so assigning it again is a no-op and a page that
                             # only listens for ``hashchange`` never runs. Clear
                             # it first so the assignment below is a real
-                            # transition — and dispatch the event explicitly for
+                            # transition - and dispatch the event explicitly for
                             # listeners that were registered late.
                             await page.evaluate(
                                 """(f) => {
@@ -719,7 +734,7 @@ class BrowserConfirmer:
                                 True, "dialog_hashchange", dialog_msg, "hashchange", bool(marker)
                             )
 
-                # (4) javascript: links — only those carrying our marker
+                # (4) javascript: links - only those carrying our marker
                 hit = await self._try_js_href_clicks(page, marker)
                 if hit:
                     return BrowserConfirmResult(True, "dialog_js_href_click", dialog_msg, "click", True)
@@ -901,14 +916,14 @@ class BrowserConfirmer:
 
         A stored record is not in the address bar: the page fetches it and
         writes it into the DOM. Opening the document therefore says nothing
-        about the payload — something has to put it where the page would have,
+        about the payload - something has to put it where the page would have,
         and that is what this does. The confirmer then behaves exactly as it
         does for a reflected payload: a dialog for our marker, an off-origin
         request carrying it, or a handler that already ran and kept the marker.
 
         This is only reached for a record the scanner has *already* seen stored
         and already classified as executable, so the document's own rendering
-        path is not what is under test — the payload is.
+        path is not what is under test - the payload is.
         """
         if not self.available or not self._browser:
             return BrowserConfirmResult(False, "browser_unavailable")
@@ -965,7 +980,7 @@ class BrowserConfirmer:
                 except Exception:
                     pass
 
-            page = await self._browser.new_page()
+            page = await self._new_page()
             try:
                 page.on("dialog", on_dialog)
                 page.on("request", on_request)
@@ -1048,7 +1063,7 @@ class BrowserConfirmer:
         Hovering a blind list of selectors only works for the handful of events
         that happen to be on it. Once ``<`` is encoded the payload has to live
         inside the tag it is injected into, and *which* event it attached is
-        the only thing that matters — so the handler carrying our marker is
+        the only thing that matters - so the handler carrying our marker is
         read from the DOM and the matching user-agent action is issued.
         """
         if not marker:
@@ -1105,7 +1120,7 @@ class BrowserConfirmer:
         event = handler.get("event") or ""
         needs_focus = handler.get("autofocus") or handler.get("focusable")
         shortcut = handler.get("accesskey") or ""
-        # The page normally carries several elements with the same handler — a
+        # The page normally carries several elements with the same handler - a
         # comment thread repeats the author ``onclick`` per comment. Firing the
         # first one exercises somebody else's link and proves nothing about our
         # payload, so the selector is narrowed to the attributes that hold the
@@ -1113,13 +1128,13 @@ class BrowserConfirmer:
         sel = f'[on{event}*="{marker}"]' if marker else f"[on{event}]"
         try:
             # NB: the mere presence of an ``on…="…marker…"`` attribute in the DOM
-            # is NOT proof of execution — it is the payload's own source, which is
+            # is NOT proof of execution - it is the payload's own source, which is
             # there whether or not the handler ever ran. A page served with a
             # strict CSP (``script-src 'none'``) parses the element but never runs
             # the handler, so crediting execution from the attribute's presence
             # produced a false CONFIRMED. Execution is proven only by a signal the
             # handler itself emits: a dialog, the console marker, or an off-origin
-            # request — all checked before and after this interaction. The event
+            # request - all checked before and after this interaction. The event
             # is dispatched here and the dialog is the evidence.
             async with page.expect_event("dialog", timeout=1500) as di:
                 if shortcut:
@@ -1176,8 +1191,8 @@ class BrowserConfirmer:
                     "click", "auxclick", "dblclick", "copy", "paste", "animationstart",
                 ):
                     # ``el.click()`` rather than a dispatched ``MouseEvent``: an
-                    # element the browser does not render — a canonical
-                    # ``<link>``, a ``<style>`` — ignores synthetic pointer
+                    # element the browser does not render - a canonical
+                    # ``<link>``, a ``<style>`` - ignores synthetic pointer
                     # events but still runs the activation behaviour, which is
                     # what an ``onclick`` attribute is.
                     if event == "click":
@@ -1377,7 +1392,7 @@ class BrowserConfirmer:
                     pass
 
             try:
-                page = await self._browser.new_page()
+                page = await self._new_page()
                 page.on("dialog", on_dialog)
                 self.navigations += 1
                 try:

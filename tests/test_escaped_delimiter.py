@@ -1,7 +1,7 @@
 """A backslash-escaped delimiter is beatable, so it must not read as "blocked".
 
 On the onclick lab the apostrophe comes back as ``\\'``. The character is
-present — the app escaped it after reading the input — so its HTML entity
+present - the app escaped it after reading the input - so its HTML entity
 arrives after the escaper ran and the browser turns it back into a real quote.
 Calling that "blocked" told the generator to give up on a delimiter it could
 deliver, which is why the lab sat at static-only.

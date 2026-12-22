@@ -1,4 +1,4 @@
-"""Static DOM analysis — source-to-sink flow detection from page JavaScript.
+"""Static DOM analysis - source-to-sink flow detection from page JavaScript.
 
 Two jobs:
 
@@ -9,7 +9,7 @@ Two jobs:
    A source that never reaches a sink is not a finding.
 
 2. **Fragment payload construction**: given the discovered sink, build a
-   fragment payload that actually reaches execution in that sink family —
+   fragment payload that actually reaches execution in that sink family -
    attribute breakout for HTML-string sinks, `</script>` breakout for script
    `src` reassembly, `javascript:` for navigation sinks.
 """
@@ -41,8 +41,8 @@ _CALL_PATTERN = re.compile(r"\b([A-Za-z_$][\w$]*)\s*\(")
 _DECL_PATTERN = re.compile(r"(?:var|let|const)\s+([A-Za-z_$][\w$]*)\s*=\s*([^;\n]*)")
 
 # One declarator of a ``var``/``let``/``const`` statement: the name and the
-# value it is bound to. The value is as long as the declarator, not the line —
-# a minifier puts the whole local scope in one statement — so it ends at the
+# value it is bound to. The value is as long as the declarator, not the line -
+# a minifier puts the whole local scope in one statement - so it ends at the
 # ``;`` or at the ``,`` that starts the next name. An inner call is kept whole
 # through the one level of parentheses the common shapes need
 # (``getParameter('q')``, ``x.y(id)``); anything deeper is cut at its comma and
@@ -93,7 +93,7 @@ def _ident_ref(name: str) -> "re.Pattern[str]":
 
 _IDENT_REF_PATTERN: Dict[str, "re.Pattern[str]"] = {}
 
-# (regex, label) — taint origins
+# (regex, label) - taint origins
 _SOURCE_PATTERNS: List[Tuple[str, str]] = [
     (r"location\.hash", "location.hash"),
     # The shorthand a page writes once it has read the fragment into a local:
@@ -115,6 +115,8 @@ _SOURCE_PATTERNS: List[Tuple[str, str]] = [
     (r"document\.location\.search", "location.search"),
     (r"document\.referrer", "document.referrer"),
     (r"window\.name", "window.name"),
+    (r"location\.pathname", "location.pathname"),
+    (r"document\.cookie", "document.cookie"),
     (r"\.getParameter\s*\(", "URL parameter"),
     # Client-side stores: a message persisted in localStorage/IndexedDB and
     # later re-parsed as HTML is stored XSS, not reflected.
@@ -136,6 +138,10 @@ _SINK_PATTERNS: List[Tuple[str, str, str]] = [
     (r"\binnerHTML\s*=", "innerHTML", "html"),
     (r"insertAdjacentHTML\s*\(", "insertAdjacentHTML", "html"),
     (r"document\.write(?:ln)?\s*\(", "document.write", "html"),
+    # Parse-string-to-markup sinks: DOMParser, Range fragment, setHTMLUnsafe.
+    (r"\.parseFromString\s*\(", "DOMParser", "html"),
+    (r"\.createContextualFragment\s*\(", "createContextualFragment", "html"),
+    (r"\.setHTMLUnsafe\s*\(", "setHTMLUnsafe", "html"),
     (r"\beval\s*\(", "eval", "code"),
     (r"setTimeout\s*\(\s*['\"]", "setTimeout_string", "code"),
     (r"setInterval\s*\(\s*['\"]", "setInterval_string", "code"),
@@ -171,7 +177,38 @@ _SINK_PATTERNS: List[Tuple[str, str, str]] = [
 
 _HTML_SINKS = {"jquery.html", "jquery.append", "jquery.prepend", "innerHTML",
                "insertAdjacentHTML", "document.write", "setAttribute_on",
-               "jquery_selector"}
+               "jquery_selector",
+               "DOMParser", "createContextualFragment", "setHTMLUnsafe"}
+
+# Builtins whose return value cannot carry an HTML/JS-breaking character, so a
+# source wrapped in one is neutralised before it reaches a sink.
+_SANITIZER_CALL = re.compile(
+    r"(?:encodeURIComponent|encodeURI|escape|btoa|Number|parseInt|parseFloat"
+    r"|JSON\.stringify|DOMPurify\.sanitize|CSS\.escape)\s*\($"
+)
+
+
+def _sanitized_at(window: str, pos: int) -> bool:
+    """True when the token at *pos* in *window* sits inside a sanitizer call.
+
+    Walks left from the token to the parenthesis that encloses it and checks
+    whether a sanitizer name opens it - ``encodeURIComponent(location.hash)``
+    shields ``location.hash``, while ``f(location.hash)`` does not.
+    """
+    if pos < 0:
+        return False
+    depth = 0
+    i = pos - 1
+    while i >= 0:
+        c = window[i]
+        if c == ")":
+            depth += 1
+        elif c == "(":
+            if depth == 0:
+                return bool(_SANITIZER_CALL.search(window[:i + 1]))
+            depth -= 1
+        i -= 1
+    return False
 _SRC_SINKS = {"script_or_img_src", "location_assign", "location.assign",
               "form_action", "frame_src", "jquery_attr_url"}
 # Sinks whose value is a URL the browser will follow: a ``javascript:`` payload
@@ -380,7 +417,11 @@ def _tainted_vars(
 
     def _name_taint(text: str, scope: Dict[str, str]) -> Optional[str]:
         for pat, label in _SOURCE_PATTERNS:
-            if re.search(pat, text):
+            ms = re.search(pat, text)
+            # A source wrapped in a sanitizer (``encodeURIComponent(location…)``,
+            # ``DOMPurify.sanitize(location…)``) no longer carries a value that
+            # can break out of markup, so it must not taint the bound name.
+            if ms and not _sanitized_at(text, ms.start()):
                 return label
         for var, label in scope.items():
             # A pattern that captures no group yields ``None`` here. Scanning
@@ -398,7 +439,7 @@ def _tainted_vars(
         # 1) locals assigned from a source:  var x = location.hash.substr(1)
         #
         # The name bound is the declarator whose *value* carries the source, and
-        # a value ends at the ``;`` or the ``,`` that starts the next one — a
+        # a value ends at the ``;`` or the ``,`` that starts the next one - a
         # minified statement is the whole local scope
         # (``var a=0,b=1,d=$.getParameter('q')``). Every declarator is read,
         # not just the first: after a comma a name has no ``var`` in front of
@@ -407,7 +448,8 @@ def _tainted_vars(
         # …`` is not a local and must not poison the map with a missing group.
         for pat, label in _SOURCE_PATTERNS:
             for m in _DECLARATOR_PATTERN.finditer(js):
-                if re.search(pat, m.group(3)):
+                ms = re.search(pat, m.group(3))
+                if ms and not _sanitized_at(m.group(3), ms.start()):
                     out.setdefault(m.group(2), label)
 
         # 2) functions returning / forwarding a tainted value become "name()"
@@ -627,7 +669,7 @@ def analyze_dom_flows(
 ) -> List[Tuple[str, str, str]]:
     """
     Return ``[(source, sink, family)]`` triples for sources that can reach a
-    sink — either inline, or through a tainted variable used at the sink.
+    sink - either inline, or through a tainted variable used at the sink.
 
     *external_js* carries the bodies of the page's own ``<script src=…>``
     files; without them a page whose sink lives in a bundled script looks like
@@ -659,7 +701,12 @@ def analyze_dom_flows(
     flows: List[Tuple[str, str, str]] = list(tree)
 
     present_sources = [label for pat, label in _SOURCE_PATTERNS if re.search(pat, js)]
-    if not present_sources and not tainted:
+    if not present_sources and not tainted and not tree:
+        # The tree engine can see a flow the regex rules cannot - a source
+        # reached through object destructuring (``const {search} = location``)
+        # names no ``location.search`` token for the patterns above. Returning
+        # ``[]`` here discarded those already-computed tree flows; fall through
+        # so they are de-duplicated and returned with the rest.
         return []
 
     for pat, sink, family in _SINK_PATTERNS:
@@ -669,10 +716,15 @@ def analyze_dom_flows(
             # identifier *after* the sink name, and a taint that only appears in
             # the argument is still a taint that reaches the sink.
             window = _sink_window(js, m.start())
-            # direct: location.hash used at the sink itself
-            direct = next(
-                (label for sp, label in _SOURCE_PATTERNS if re.search(sp, window)), None
-            )
+            # direct: location.hash used at the sink itself - unless a sanitizer
+            # wraps it (``innerHTML = encodeURIComponent(location.hash)``), where
+            # the value can no longer carry a markup-breaking character.
+            direct = None
+            for sp, label in _SOURCE_PATTERNS:
+                ms = re.search(sp, window)
+                if ms and not _sanitized_at(window, ms.start()):
+                    direct = label
+                    break
             if direct:
                 flows.append((direct, sink, family))
                 continue
@@ -682,6 +734,7 @@ def analyze_dom_flows(
                     src
                     for var, src in tainted.items()
                     if isinstance(var, str) and var and var in window and _ident_ref(var).search(window)
+                    and not _sanitized_at(window, window.find(var))
                 ),
                 None,
             )
@@ -706,7 +759,7 @@ def _tree_flows(scripts: List[str]) -> Optional[List[Tuple[str, str, str]]]:
 
     ``None`` is the only signal for "use the regex analyser": no grammar, or a
     resolver that produced no blocks at all. An empty list is a verdict, not a
-    fallback — the file parsed and has no source reaching a sink.
+    fallback - the file parsed and has no source reaching a sink.
     """
     try:
         from .js_scope import resolve_scopes
@@ -775,11 +828,11 @@ def _concat_flows(
         return out
 
     convolved = set(sink_targets)
-    # html += expr  — the string grows through more concatenations
+    # html += expr  - the string grows through more concatenations
     for m in re.finditer(r"\b([A-Za-z_$][\w$]*)\s*\+=", js):
         convolved.add(m.group(1))
 
-    # a = '...' + html  — assign a literal prefix at the *start* of a statement.
+    # a = '...' + html  - assign a literal prefix at the *start* of a statement.
     #
     # One anchored scan collects every assignment statement of the bundle and
     # keeps the ones whose right-hand side mentions a name already known to
@@ -807,7 +860,7 @@ def _concat_flows(
             break
 
     # The taint set is global to the script: computing it once costs one pass,
-    # while recomputing it per statement was quadratic — on a minified bundle it
+    # while recomputing it per statement was quadratic - on a minified bundle it
     # was the single slowest step of a scan by two orders of magnitude.
     if tainted is None:
         tainted = _tainted_vars(js)
@@ -822,7 +875,8 @@ def _concat_flows(
         ):
             built = m.group(0)
             for pat, label in _SOURCE_PATTERNS:
-                if re.search(pat, built):
+                ms = re.search(pat, built)
+                if ms and not _sanitized_at(built, ms.start()):
                     out.append((label, sink, "html"))
             for var, src in tainted.items():
                 # Only names the statement actually mentions are worth a
@@ -849,7 +903,7 @@ def probe_leak_flows(js: str) -> List[Tuple[str, str, str]]:
 
     A page that echoes a parameter through an HTML-encoding filter and then
     assigns the buffered response to ``innerHTML`` mounts attacker markup
-    client-side even though the HTTP response itself is encoded — the classic
+    client-side even though the HTTP response itself is encoded - the classic
     "sanitised on the server, re-parsed in the browser" bug.
 
     Returns ``[(source, sink, family)]`` with the source labelled after the
@@ -949,7 +1003,7 @@ def _concatenated_props(js: str, target: str) -> List[str]:
 
     for m in re.finditer(rf"\b{re.escape(target)}\s*(?:\+=|=)[^;]{{0,800}}", js, re.S):
         scan(m.group(0))
-    # html = '...'  then html += '...'  — scan every += block once
+    # html = '...'  then html += '...'  - scan every += block once
     for m in re.finditer(r"([A-Za-z_$][\w$]*)\s*\+=[^;]{0,800}", js, re.S):
         if m.group(1) == target:
             scan(m.group(0))
@@ -1019,7 +1073,7 @@ def _reaches_trusted_html(js: str, sink: str) -> bool:
     where ``v`` is usually a *sanitised* ``SafeValue``. When the page instead
     calls ``bypassSecurityTrustHtml(`<small>${v}</small>`)`` the same sink
     receives a string the framework was explicitly told to trust, and the
-    fragment sits inside that string as text — not inside an attribute the
+    fragment sits inside that string as text - not inside an attribute the
     page wraps around it. Only then is bare markup sufficient.
     """
     if sink != "innerHTML":
@@ -1034,7 +1088,7 @@ def _payload_candidates(
 
     The first entry is the most likely to fire; the orchestrator walks the rest
     in the browser when it does not. Fragment values are URI-decoded by the
-    browser, so markup is *not* injectable through ``location.hash`` — the
+    browser, so markup is *not* injectable through ``location.hash`` - the
     exploit has to survive as a URL the page hands to the sink.
     """
     if sink == "script_or_img_src" and re.search(r"createElement\s*\(\s*['\"]script", js):
@@ -1076,7 +1130,7 @@ def _payload_candidates(
             ]
         return [("javascript:alert(1)", "fragment is assigned to location")]
     if family == "html" and source in ("location.search", "URL parameter"):
-        # What survives ``location.search`` is not one thing — it depends on
+        # What survives ``location.search`` is not one thing - it depends on
         # what the page does with the value.
         #
         # An attribute-builder (``document.write('<img src="/t.gif?s=' + v)``)
@@ -1089,7 +1143,7 @@ def _payload_candidates(
         # A tag-builder (``document.write('<option>' + v)``) is different: the
         # value reaches the parser *unescaped*, and the payload's job is to
         # close the element that contains it. ``<select>`` is the case that
-        # matters — it swallows every element except ``option`` and
+        # matters - it swallows every element except ``option`` and
         # ``optgroup``, so only an explicit ``</select>`` frees the markup.
         # Both families are offered; ranking is decided by the browser.
         return [
@@ -1123,7 +1177,7 @@ def _payload_candidates(
         # Sizzle engine parses ``:xxx(…)`` as a pseudo-selector, and versions
         # before 3.0 expose ``:has()`` with an expression that is compiled, so
         # the payload has to be a syntactically valid selector with an
-        # execution primitive where the expression goes — a tag would simply
+        # execution primitive where the expression goes - a tag would simply
         # match nothing and be discarded.
         return [
             (
@@ -1141,7 +1195,7 @@ def _payload_candidates(
             ),
         ]
     if family == "code" or sink in _CODE_SINKS:
-        # An ``eval`` fed by a server response is not evaluating our text — it
+        # An ``eval`` fed by a server response is not evaluating our text - it
         # is evaluating a *document* that embeds our text in a JSON string. The
         # server escapes ``"`` as ``\"``, so the source the interpreter sees
         # holds ``\"`` where the string should end and one backslash is exactly
@@ -1296,7 +1350,7 @@ def angular_template_finding(
     """AngularJS template injection: the payload lands inside a compiled subtree.
 
     Angular compiles the subtree of its root element, so a ``{{…}}`` expression
-    reflected into that subtree is *evaluated*, not printed — even though the
+    reflected into that subtree is *evaluated*, not printed - even though the
     HTML is completely inert. That is why this cannot be found by reflection
     analysis: the sink is a parser, not a tag.
 
@@ -1304,7 +1358,7 @@ def angular_template_finding(
     script, or a template hung off ``ng-controller``, compiles just as well with
     no ``ng-app`` anywhere; reading only that attribute reports "no AngularJS"
     on a page that is entirely Angular. What the page *exposes* then decides
-    which escape is worth trying — a ``self``-only CSP removes ``Function`` from
+    which escape is worth trying - a ``self``-only CSP removes ``Function`` from
     reach entirely, so the event-object family is the only one that can fire.
 
     The expression is a *candidate* until the browser runs it: whether it escapes
@@ -1329,7 +1383,7 @@ def angular_template_finding(
     # ``alert(1)`` is the placeholder the marker is substituted into. The marker
     # goes inside a *double*-quoted JS string nested in a single-quoted one:
     # Angular compiles the expression, so the inner call needs a real JS string
-    # literal. A backtick template does not work here — Angular parses it as its
+    # literal. A backtick template does not work here - Angular parses it as its
     # own expression syntax and the call never reaches ``Function``, which is
     # why a backtick candidate is reported as evaluated but stays silent.
     families = angular_sandbox_escape(html, headers)
@@ -1376,7 +1430,7 @@ def source_seed(
     """
     if source == "document.referrer":
         # ``confirm()`` installs this value as ``document.referrer`` before any
-        # page script runs, so it lands verbatim — but the page then applies
+        # page script runs, so it lands verbatim - but the page then applies
         # ``unescape()`` to it, so the seed must be percent-encoded to survive.
         return {"referrer": payload.replace(" ", "%20")}
     if source == "window.name":
@@ -1395,7 +1449,7 @@ def source_seed(
 # A store read is rarely consumed raw: an SPA keeps a *token* there and hands
 # the decoded body to the sink. Planting the bare payload makes ``JSON.parse``
 # throw before anything renders, so the value has to survive the decoding the
-# page performs — a three-segment JWT whose payload carries the fragment.
+# page performs - a three-segment JWT whose payload carries the fragment.
 _JWT_LIKE = "%s.%s.%s"
 
 
@@ -1428,7 +1482,7 @@ def _store_key(source: str, store: str) -> str:
 
     ``localStorage.getItem('token')`` names its key explicitly. When the key is
     computed (``getItem(name)``) the source carries no literal, and a page using
-    it reads whatever the application wrote there — "token" is the value every
+    it reads whatever the application wrote there - "token" is the value every
     modern SPA router looks for, and a seed under any other name would never be
     consulted.
     """
@@ -1529,8 +1583,8 @@ def _mark_payload(payload: str, marker: str) -> str:
         return payload
     if re.search(r"ixm[0-9a-f]{6,}", payload):
         return payload
-    # A payload that already quotes its argument — ``alert("1")`` inside a
-    # single-quoted JS string — must keep the nesting: substituting quotes of
+    # A payload that already quotes its argument - ``alert("1")`` inside a
+    # single-quoted JS string - must keep the nesting: substituting quotes of
     # the same kind would terminate the outer string and the call would never
     # parse. The marker therefore inherits whichever quote is already there.
     for q in ('"', "'"):

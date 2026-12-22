@@ -2,7 +2,7 @@
 
 A comment thread is not in the HTML: the document is a shell and the server
 hands the records back as JSON that page script turns into markup. Three things
-have to be read off the page rather than assumed — where the records are served
+have to be read off the page rather than assumed - where the records are served
 from, how the page escapes them, and which document consumes them.
 """
 

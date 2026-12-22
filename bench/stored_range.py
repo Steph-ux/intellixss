@@ -1,10 +1,10 @@
 """Cross-page stored XSS for the root-only stored-discovery benchmark.
 
 The real shape of stored XSS: a comment is posted to /comment, the response
-redirects to /thanks (Post/Redirect/Get — the payload is never echoed back),
+redirects to /thanks (Post/Redirect/Get - the payload is never echoed back),
 and the record is rendered on a *different* page, /posts, linked from the
 index. Finding it from the root means correlating "write here" with "renders
-there" automatically — which a scanner with no stored workflow (XSStrike) and
+there" automatically - which a scanner with no stored workflow (XSStrike) and
 one that scans a single URL (Dalfox without a trigger) cannot do.
 
 Run: python bench/stored_range.py [port]   (default 8910)

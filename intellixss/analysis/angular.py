@@ -7,13 +7,13 @@ at itself (``ensureSafeObject``), and refuses ``call``/``apply``/``bind`` invoke
 on a function it considers unsafe. Which construction escapes therefore depends
 on three things the page settles before any payload is written:
 
-* whether Angular is bootstrapped at all — ``ng-app`` is one spelling, but an
+* whether Angular is bootstrapped at all - ``ng-app`` is one spelling, but an
   app bootstrapped from script (``angular.bootstrap``) has no such attribute and
   still compiles ``ng-controller`` subtrees;
 * whether CSP mode is on, because with a ``self``-only policy Angular compiles
   expressions *without* ``Function``, so every ``constructor('…')`` escape dies;
-* which objects the application itself put on the scope — ``$event``, ``$parse``,
-  a controller local — because those are the handles the sandbox still allows.
+* which objects the application itself put on the scope - ``$event``, ``$parse``,
+  a controller local - because those are the handles the sandbox still allows.
 
 The three families below are ordered from the most general to the most specific:
 a post-fix sandbox escape that needs no string literal, the CSP-mode escape that
@@ -64,8 +64,8 @@ _NO_STRING_ESCAPE_NESTED = (
 
 # With CSP in force Angular compiles without ``Function``, so the escapes above
 # cannot work at all. What remains is indirection: point at the browser's own
-# objects — the event the handler received carries ``window`` as its last path
-# entry — and let a filter call a function the sandbox never sees.
+# objects - the event the handler received carries ``window`` as its last path
+# entry - and let a filter call a function the sandbox never sees.
 _CSP_ESCAPE_ATTRS = (
     'autofocus ng-focus="$event.path|orderBy:\'[].constructor.from([1],alert)\'"',
     'autofocus ng-focus="$event.composedPath()|orderBy:\'[].constructor.from([1],alert)\'"',
@@ -104,7 +104,7 @@ def angular_bootable(html: str) -> str:
     if _ANGULAR_SRC.search(html):
         # The library is loaded but nothing declares a root or a controller in
         # this document. Angular's own auto-bootstrap needs ``ng-app``, and a
-        # script-driven one needs a template element to compile — a page showing
+        # script-driven one needs a template element to compile - a page showing
         # a literal ``{{x}}`` is a page Angular never touches.
         return ""
     return ""
@@ -120,7 +120,7 @@ def csp_blocks_inline(html: str, headers: Dict[str, str] | None = None) -> bool:
     first spends the whole confirmation budget on payloads that cannot work.
 
     The presence of *any* script-src policy is the trigger. Requiring it to be
-    narrow enough to look restrictive — no ``'unsafe-inline'`` — would miss the
+    narrow enough to look restrictive - no ``'unsafe-inline'`` - would miss the
     common ``script-src 'self'`` case, which is precisely the one that turns
     CSP mode on.
     """
@@ -152,7 +152,7 @@ def angular_sandbox_escape(
     """Ordered ``(payload, family)`` candidates for a bootstrapped Angular app.
 
     *markup_sink* means the injected value is placed where Angular reads it as
-    a *template* — the element/attribute is ours to write, so a CSP expression
+    a *template* - the element/attribute is ours to write, so a CSP expression
     can be delivered as an ``ng-focus`` on an element we create. The scope case
     is the opposite: the value is a string the app assigns, so only a bare
     expression can reach the compiler and the families are limited to ``{{…}}``.
@@ -239,13 +239,13 @@ def compile_only(html: str) -> bool:
         $scope.value = $parse(key)($scope.query);
 
     ``$parse(key)`` returns a compiled *function*, and calling it with
-    ``$scope.query`` evaluates the expression against that object — but the
+    ``$scope.query`` evaluates the expression against that object - but the
     return value assigned to ``scope.value`` is what the second call produced,
     and ``{{value}}`` interpolates it as text. Probed on the live page:
 
-    * ``?search=1+1`` renders ``0 search results for 1+1`` — literal, not ``2``;
+    * ``?search=1+1`` renders ``0 search results for 1+1`` - literal, not ``2``;
     * ``?search=alert(1)`` renders the text, no dialog;
-    * ``?search={{1+1}}`` stays ``{{1+1}}`` — the value is never re-compiled as
+    * ``?search={{1+1}}`` stays ``{{1+1}}`` - the value is never re-compiled as
       a template;
     * after load, ``String.prototype.charAt`` is native, i.e. the poison that a
       payload assigns never executed.
@@ -300,7 +300,7 @@ def mark_angular_payload(payload: str, marker: str) -> str:
     differently:
 
     * ``ixPayload`` is a statement run by ``Function``, so it becomes
-      ``alert("ixm…")`` — the marker sits in a real JS string literal;
+      ``alert("ixm…")`` - the marker sits in a real JS string literal;
     * ``ixCodepoints`` is the argument list of ``fromCharCode``, so the marker
       becomes comma-separated char codes. The ``charAt`` family deliberately has
       no string literals at all, and introducing one would be the very thing a

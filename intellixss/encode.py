@@ -1,4 +1,4 @@
-"""Encoding strategies — payload rewriting for decoding layers (pure).
+"""Encoding strategies - payload rewriting for decoding layers (pure).
 
 A very common deployment is "decode the query string once, sanitize, then
 re-encode on output". In that model a single-encoded payload is normalized
@@ -92,7 +92,7 @@ def js_string_payload(target: str = "document.domain", n: int = 0) -> str:
     Build ``eval(atob('…'))`` for a JS statement.
 
     ``atob`` is used so the payload carries no ``alert``/``prompt`` token at
-    all — the classic "WAF blocks the word alert" bypass. The base64 blob
+    all - the classic "WAF blocks the word alert" bypass. The base64 blob
     changes with *n* so duplicate submissions are not deduped/cached.
     """
     import base64
@@ -104,7 +104,7 @@ def js_string_payload(target: str = "document.domain", n: int = 0) -> str:
 
 
 def from_char_code(text: str) -> str:
-    """``String.fromCharCode(97,108,…)`` — survives ``<>`` stripping."""
+    """``String.fromCharCode(97,108,…)`` - survives ``<>`` stripping."""
     codes = ",".join(str(ord(c)) for c in text)
     return f"String.fromCharCode({codes})"
 

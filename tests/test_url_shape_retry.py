@@ -2,7 +2,7 @@
 
 A field with its own validator rejects a payload because the payload is the
 payload, not because the tester typed a bad link. On a handler where one POST
-costs ten seconds, the retry is the parameter's entire request budget — and it
+costs ten seconds, the retry is the parameter's entire request budget - and it
 is spent before the ladder gets its first attempt.
 """
 

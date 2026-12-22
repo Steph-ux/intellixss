@@ -3,8 +3,8 @@
 The per-host browser budget is small on purpose, and the stages that spend it
 are not equally justified. A stored sink was written and read back on the wire
 before the browser is asked anything; a page stage is a guess about a source the
-URL cannot drive — a route the bundle suggests, a value read from
-``localStorage`` — and a handful of them will use a whole budget on their own.
+URL cannot drive - a route the bundle suggests, a value read from
+``localStorage`` - and a handful of them will use a whole budget on their own.
 
 Running the guesses first is how a proven sink ended a scan unconfirmed with
 ``confirm_budget_exhausted``. This pins the order: evidence, then guesses.
@@ -20,7 +20,7 @@ from intellixss.scanner import orchestrator
 def _run_scan_order() -> list:
     order = []
 
-    async def fake_discover(client, url, config, pages_out=None):
+    async def fake_discover(client, url, config, pages_out=None, out_of_scope=None):
         return [
             ScanTarget(url="https://t.test/rest/products/1/reviews", method="PUT", params=["message"])
         ]
@@ -41,6 +41,7 @@ def _run_scan_order() -> list:
         # The real client exposes what it wrote so the run can clean up after
         # itself; a double that omits it is not a client.
         written: list = []
+        rate_limited = 0
 
         def __init__(self, *a, **kw):
             pass

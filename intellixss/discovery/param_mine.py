@@ -2,7 +2,7 @@
 
 A reflected parameter is only reachable if its name is known. Dalfox and Arjun
 close that gap with a dictionary; this module does that *and* reads names out of
-the page itself, which a static wordlist cannot — a field the app genuinely
+the page itself, which a static wordlist cannot - a field the app genuinely
 consumes is far stronger evidence than a guess, and it costs the same single
 canary request to confirm.
 
@@ -10,7 +10,7 @@ Everything here is a *candidate*. Nothing is ever reported from mining alone:
 the caller sends each name with a unique canary and keeps it only when the
 canary is reflected and the response actually changed (see
 ``_guess_reflected_params`` in ``discovery.targets``). So mining widely is safe
-— a name the handler ignores is dropped, it is not a finding. The only cost of
+- a name the handler ignores is dropped, it is not a finding. The only cost of
 a bad candidate is one request, which is why the lists below are bounded.
 """
 
@@ -29,7 +29,7 @@ _NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.\-\[\]]{0,39}$")
 # The app writing ``?returnUrl=`` into a link is proof it reads ``returnUrl``.
 _QS_IN_TEXT = re.compile(r"[?&]([A-Za-z_][A-Za-z0-9_.\-\[\]]{0,39})=")
 
-# ``name="x"`` / ``id="x"`` on form controls — a field that posts or seeds a GET.
+# ``name="x"`` / ``id="x"`` on form controls - a field that posts or seeds a GET.
 _ATTR_NAME = re.compile(
     r"<(?:input|textarea|select|button)\b[^>]*?\b(?:name|id)\s*=\s*['\"]?"
     r"([A-Za-z_][A-Za-z0-9_.\-\[\]]{0,39})",
@@ -37,7 +37,7 @@ _ATTR_NAME = re.compile(
 )
 
 # JS reads of a named request parameter. Each group 1 is the parameter name the
-# code pulls out of the URL — the strongest client-side signal there is.
+# code pulls out of the URL - the strongest client-side signal there is.
 _JS_PARAM_READS = [
     # URLSearchParams / params.get('x'), .getAll('x'), .has('x')
     re.compile(r"\.(?:get|getAll|has)\s*\(\s*['\"]([A-Za-z_][\w.\-]{0,39})['\"]"),
@@ -51,8 +51,8 @@ _JS_PARAM_READS = [
 
 # Names whose value is request machinery or an opaque identifier, not user
 # content: injecting them breaks the request rather than reflecting, so the
-# budget must never be spent on them. Kept deliberately small — only tokens that
-# can *never* be a usable reflected-XSS target — so legitimate parameters such
+# budget must never be spent on them. Kept deliberately small - only tokens that
+# can *never* be a usable reflected-XSS target - so legitimate parameters such
 # as ``content`` or ``type`` are not filtered out by accident.
 _NOISE = {
     "csrf", "csrf_token", "_csrf", "csrfmiddlewaretoken", "_token",
@@ -132,7 +132,7 @@ def candidate_params(
 
     Mined names come first because they are evidence; the dictionary fills in
     the conventional names the page never reveals. The caller bounds how many it
-    will actually send — this just orders them so the highest-signal names are
+    will actually send - this just orders them so the highest-signal names are
     tried first and the budget is spent where it is most likely to pay off.
     """
     groups = [mine_param_names(html, limit=mine_limit)]

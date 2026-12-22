@@ -1,11 +1,12 @@
-"""Target discovery: params, forms, fragments, JSON/API endpoints — path-scoped."""
+"""Target discovery: params, forms, fragments, JSON/API endpoints - path-scoped."""
 
 from __future__ import annotations
 
+import asyncio
+import html as html_mod
 import json
 import re
-import urllib.request
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Optional, Set, Tuple
 from urllib.parse import parse_qs, parse_qsl, urljoin, urlparse, urlunparse
 
 from intellixss.config import Config
@@ -36,6 +37,10 @@ _SKIP_EXT = re.compile(
     re.I,
 )
 _SKIP_PREFIX = re.compile(r"^(?:mailto:|tel:|javascript:|data:|#|blob:)", re.I)
+# A path segment that ends the session: /logout, /sign-out, /users/log_off.php
+_SESSION_END = re.compile(r"/(?:log|sign)[-_]?(?:out|off)(?:[/.]|$)", re.I)
+# Sitemap files read per crawl, index files included.
+_MAX_SITEMAPS = 5
 
 # Common parameter names for same-origin JSON/API endpoints that take a body.
 API_BODY_FIELDS = [
@@ -74,7 +79,7 @@ def _placeholder_for(inp) -> str:
         return "scan@example.com"
     # An implicit type is a name the author chose. A field named ``email`` with
     # no ``type`` attribute is still an address to the validator behind the
-    # handler, and it answers a 400 — with the error naming that field — before
+    # handler, and it answers a 400 - with the error naming that field - before
     # the record is looked at. The name is the only evidence available, so it
     # is used, and the declared type wins when there is one.
     if kind == "url" or "website" in name or "url" in name or "link" in name:
@@ -200,7 +205,7 @@ def _detect_client_query_params(html: str) -> List[str]:
     A link is not the only way a parameter reaches a page: ``storeId`` can be
     read straight out of ``URLSearchParams`` and never appear in any href, so a
     link-only crawl finds nothing to inject into while the page is reading a
-    parameter the user controls. Both accessors are covered — the
+    parameter the user controls. Both accessors are covered - the
     ``URLSearchParams`` object and the older ``location.search`` parsing idiom.
     """
     if not html:
@@ -267,7 +272,7 @@ def detect_client_route_params(js: str) -> List[Tuple[str, str]]:
       even when its route has to come from the writer.
 
     A key computed at runtime (``queryParams[k]``) names nothing and is not
-    returned — guessing it would spend the scan on a parameter the router may
+    returned - guessing it would spend the scan on a parameter the router may
     never read.
     """
     if not js:
@@ -395,7 +400,7 @@ def discover_js_endpoints(html: str, base_url: str) -> List[str]:
 
 
 # A method call on a client object: ``http.put(url, body)``, ``axios.post(…)``,
-# ``$.post(…)``. Only the writes are collected — a GET that carries a query
+# ``$.post(…)``. Only the writes are collected - a GET that carries a query
 # string is already found by the pattern list above, and a GET with a body is
 # the same request as the one its own URL spells out.
 #
@@ -513,7 +518,7 @@ def detect_js_endpoints(
 ) -> List[tuple]:
     """Writes a script makes: ``(method, url)`` or ``(method, url, field)``.
 
-    *field* is the first property of a literal body object — the name the
+    *field* is the first property of a literal body object - the name the
     handler reads the value from. It is absent when the body is an identifier:
     the bundle then built the object elsewhere and the name is not visible at
     the call site.
@@ -559,7 +564,7 @@ def detect_js_endpoints(
         if groups[0]:
             # http: (1) method, (2) quote, (3) path, or (4) field + (5) quote
             # + (6) path. The quote pair sits between method and path, so the
-            # path is one group past the quote — reading ``groups[2]`` here
+            # path is one group past the quote - reading ``groups[2]`` here
             # returned the backtick itself and every ``this.host+`/` `` call
             # collapsed to the site root.
             method = groups[0]
@@ -602,7 +607,7 @@ async def fetch_page_scripts(
 
     Sinks live in bundles, not in the document: a single-page application has
     an empty ``<body>`` and every endpoint it writes to is named in a bundle.
-    A third-party host is never fetched — its script cannot be the sink of a
+    A third-party host is never fetched - its script cannot be the sink of a
     parameter the page itself controls. *cache* is shared by every caller of
     one scan: several passes read the same bundles, and a 1.3 MB file is not
     worth downloading twice.
@@ -657,7 +662,7 @@ def _resolve_path(raw: str, bases: Dict[str, str]) -> str:
     return _rewrite_template(url)
 
 
-def _concrete_resource(url: str, seed_url: str) -> str:
+async def _concrete_resource(client: HttpClient, url: str, seed_url: str) -> str:
     """Replace a ``:id`` route parameter with a real record id.
 
     ``PUT /rest/products/:id/reviews`` names a shape; the handler needs a
@@ -674,14 +679,14 @@ def _concrete_resource(url: str, seed_url: str) -> str:
     idx = segments.index(":id")
     if idx == 0:
         return url
-    ident = _first_record_id(seed_url, segments[:idx], seed_url)
+    ident = await _first_record_id(client, seed_url, segments[:idx])
     if ident in (None, ""):
         return url
     segments[idx] = str(ident)
     return parts._replace(path="/" + "/".join(segments)).geturl()
 
 
-def _first_record_id(base_url: str, segments: List[str], seed_url: str):
+async def _first_record_id(client: HttpClient, base_url: str, segments: List[str]):
     """The first ``id`` a collection publishes, trying each shorter prefix.
 
     A product API can expose its collection only through a search route
@@ -692,7 +697,7 @@ def _first_record_id(base_url: str, segments: List[str], seed_url: str):
         root = "/" + "/".join(segments[:cut])
         for candidate in (root, root + "/search?q=%25"):
             try:
-                st, body, _, _ = urllib_request(candidate, base_url)
+                st, body, _, _ = await client.request("GET", urljoin(base_url, candidate))
             except Exception:
                 continue
             if not st or not body:
@@ -710,8 +715,8 @@ def _first_record_id(base_url: str, segments: List[str], seed_url: str):
 def _record_id_in(payload):
     """The first numeric ``id`` anywhere in a decoded JSON collection.
 
-    The envelope differs between routes — a bare array, ``{"data": [...]}``, or
-    a single object — so the search is structural rather than positional.
+    The envelope differs between routes - a bare array, ``{"data": [...]}``, or
+    a single object - so the search is structural rather than positional.
     """
     if isinstance(payload, list):
         for row in payload:
@@ -728,16 +733,6 @@ def _record_id_in(payload):
                 if ident not in (None, ""):
                     return ident
     return None
-
-
-def urllib_request(path: str, base_url: str):  # noqa: D401 - small sync helper
-    """GET *path* on *base_url*; (status, body, '', final). ``0`` on failure."""
-    full = urljoin(base_url, path)
-    try:
-        with urllib.request.urlopen(full, timeout=10) as r:  # noqa: S310 - same origin
-            return r.status, r.read().decode("utf-8", "replace"), "", r.geturl()
-    except Exception:
-        return 0, "", "", full
 
 
 # The call site that hands a service an object literal. The class methods of a
@@ -779,12 +774,12 @@ def _payload_keys_at(js: str, pos: int, window: int = 12000) -> List[str]:
     A write call is resolved in three steps, each one only run when the step
     before it named nothing:
 
-    1. The class that owns the call builds the object inline —
+    1. The class that owns the call builds the object inline -
        ``.patch({id: …, message: …})``, ``.create(id, {message: …})``.
     2. The class that owns the call builds it into a local or grows it field by
-       field — ``let i={message: …}; …create(id,i)`` or
+       field - ``let i={message: …}; …create(id,i)`` or
        ``this.complaint.message=…; …save(this.complaint)``.
-    3. The owning class is a service that only forwards its argument —
+    3. The owning class is a service that only forwards its argument -
        ``save(t){…post(url,t)}``. The record is then whatever the component
        beside it hands that method, and step 2 is retried on that component.
 
@@ -918,7 +913,7 @@ _OBJECT_PAIR = re.compile(
     r"""(?:^|[,{])\s*(?:['"]([A-Za-z_$][\w$-]*)['"]|([A-Za-z_$][\w$]*))\s*:\s*([^,}]+)"""
 )
 
-# ``let i={message:t.value,author:this.author}`` — a record built into a local
+# ``let i={message:t.value,author:this.author}`` - a record built into a local
 # and handed to the service afterwards. Group 1 is the bare name, group 2 the
 # object's body, group 3 the same assignment through ``this.x``.
 _LOCAL_OBJECT = re.compile(
@@ -926,7 +921,7 @@ _LOCAL_OBJECT = re.compile(
     r"""|(?:this\s*\.\s*([A-Za-z_$][\w$.]*))\s*=\s*\{([^{}]*)\}"""
 )
 
-# ``this.complaint.message = value`` — a record grown field by field. Minified
+# ``this.complaint.message = value`` - a record grown field by field. Minified
 # code chains several assignments through one comma expression
 # (``this.complaint={},this.complaint.UserId=t.id,this.complaint.message=…``),
 # so the value stops at the next top-level comma as well as at a semicolon.
@@ -987,7 +982,7 @@ def _is_user_text(value: str) -> bool:
 
     ``{message: t.value, author: this.author}`` builds a review: the message
     is what was typed, the author is the session's own name. Both are in the
-    record, but only the first is text the handler will render back — and a
+    record, but only the first is text the handler will render back - and a
     sink reported on ``author`` is a false positive nobody can reproduce.
     """
     return bool(_USER_TEXT.search(value or ""))
@@ -1229,78 +1224,155 @@ async def _guess_reflected_params(
 guess_reflected_params = _guess_reflected_params
 
 
+def _robots_paths(text: str) -> Tuple[List[str], List[str]]:
+    """``(paths, sitemaps)`` named by a robots.txt body.
+
+    ``Disallow`` is read as well as ``Allow``: it lists pages nothing links to.
+    A pattern (``*``, ``$``) names no single page and is skipped.
+    """
+    paths: List[str] = []
+    sitemaps: List[str] = []
+    for line in text.splitlines():
+        key, sep, value = line.split("#", 1)[0].partition(":")
+        key, value = key.strip().lower(), value.strip()
+        if not sep or not value:
+            continue
+        if key == "sitemap":
+            sitemaps.append(value)
+        elif key in ("allow", "disallow") and value.startswith("/"):
+            if "*" not in value and "$" not in value:
+                paths.append(value)
+    return paths, sitemaps
+
+
+def _sitemap_locs(text: str) -> List[str]:
+    # A regex, not an XML parser: the document is untrusted and only the text
+    # of <loc> matters, so entities and DTDs never get to be expanded.
+    return [
+        html_mod.unescape(m).strip()
+        for m in re.findall(r"<loc>\s*(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?\s*</loc>", text, re.S | re.I)
+    ]
+
+
+async def _site_map_urls(client, seed_url: str, limit: int) -> List[str]:
+    """In-scope pages the site declares in robots.txt and its sitemaps."""
+    root = urljoin(seed_url, "/")
+
+    async def _fetch(url: str) -> str:
+        try:
+            st, body, _h, _f = await client.request("GET", url)
+        except Exception:
+            return ""
+        return body if st == 200 and body else ""
+
+    paths, sitemaps = _robots_paths(await _fetch(urljoin(root, "robots.txt")))
+    found = [urljoin(root, p) for p in paths]
+    host = urlparse(seed_url).netloc
+    queue = [urljoin(root, u) for u in sitemaps] or [urljoin(root, "sitemap.xml")]
+    fetched: Set[str] = set()
+    while queue and len(fetched) < _MAX_SITEMAPS and len(found) < limit:
+        url = queue.pop(0)
+        # A sitemap may be hosted anywhere; the scan was given one host.
+        if url in fetched or urlparse(url).netloc != host:
+            continue
+        fetched.add(url)
+        text = await _fetch(url)
+        locs = [urljoin(url, u) for u in _sitemap_locs(text)]
+        if "<sitemapindex" in text.lower():
+            queue.extend(locs)
+        else:
+            found.extend(locs)
+    in_scope = [u for u in dict.fromkeys(found) if _crawlable(u, seed_url)]
+    return in_scope[:limit]
+
+
+def _crawlable(url: str, seed_url: str) -> bool:
+    if not _same_scope(url, seed_url):
+        return False
+    if _SKIP_PREFIX.match(url) or _SKIP_EXT.search(url):
+        return False
+    # Following it would end the session the rest of the scan depends on.
+    return not _SESSION_END.search(urlparse(url).path)
+
+
 async def _crawl_pages(client, seed_url, seed_page_url, seed_body, config, add, pages_out=None) -> None:
     """BFS same-origin links from the seed, extracting each page's own inputs.
 
     For every page reached: its forms (and each field offered as a GET on the
     page, the way the seed's are), any link that carries a query, and fragment
-    usage — all fed through *add*, which applies the same scope and dedupe rules
+    usage - all fed through *add*, which applies the same scope and dedupe rules
     as the seed pass. Bounded by ``max_crawl_depth`` and ``max_urls`` so a large
     site cannot run away with the scan.
+
+    The first level also takes the pages robots.txt and the sitemaps declare.
+    They come after the page's own links and get at most half the page budget,
+    so a sitemap of near-identical articles cannot crowd out navigation.
+
+    A level is fetched ``workers`` pages at a time and processed in order, so
+    the result does not depend on which response lands first.
     """
     max_pages = max(1, int(getattr(config, "max_urls", 40)))
     max_depth = max(1, int(getattr(config, "max_crawl_depth", 2)))
+    workers = max(1, int(getattr(config, "workers", 1)))
     visited = {seed_url.split("#")[0], (seed_page_url or seed_url).split("#")[0]}
 
-    def _enqueue(frontier, body, base, depth):
-        if depth > max_depth:
-            return
-        for link in extract_links(body, base):
-            lu = link.split("#")[0]
-            if lu in visited:
-                continue
-            if not _same_scope(link, seed_url):
-                continue
-            if _SKIP_PREFIX.match(link) or _SKIP_EXT.search(link):
-                continue
-            frontier.append((lu, depth))
+    def _add_query_link(link: str) -> None:
+        params = extract_params_from_url(link)
+        if params:
+            add(ScanTarget(url=link, method="GET", params=params, source="crawl_link"))
 
-    frontier: List[tuple] = []
-    _enqueue(frontier, seed_body, seed_page_url, 1)
+    declared = await _site_map_urls(client, seed_url, max(1, max_pages // 2))
+    for link in declared:
+        _add_query_link(link)
 
-    while frontier and len(visited) < max_pages:
-        url_c, depth = frontier.pop(0)
-        if url_c in visited:
-            continue
-        visited.add(url_c)
+    level = [u for u in extract_links(seed_body, seed_page_url) if _crawlable(u, seed_url)]
+    level += declared
+
+    async def _fetch(url: str):
         try:
-            st, body_c, _h, fin = await client.request("GET", url_c)
+            return await client.request("GET", url)
         except Exception:
-            continue
-        if not st or not body_c:
-            continue
-        pu = fin or url_c
-        if pages_out is not None:
-            # Every crawled page is a place a stored record could render, even
-            # one with no parameter of its own (a /posts listing). The stored
-            # pass reads these back looking for its marker.
-            pages_out.add(pu.split("#")[0])
-        for form_t in extract_forms(body_c, pu):
-            add(form_t)
-            for name in form_t.params:
-                if name.lower() in _STRUCTURAL_FIELD_NAMES:
+            return None
+
+    for depth in range(1, max_depth + 1):
+        pending: List[str] = []
+        for link in level:
+            page = link.split("#")[0]
+            if page not in visited and len(visited) < max_pages:
+                visited.add(page)
+                pending.append(page)
+        level = []
+        for i in range(0, len(pending), workers):
+            batch = pending[i : i + workers]
+            for url_c, res in zip(batch, await asyncio.gather(*map(_fetch, batch))):
+                if not res or not res[0] or not res[1]:
                     continue
-                add(
-                    ScanTarget(
-                        url=pu.split("#")[0],
-                        method="GET",
-                        params=[name],
-                        source="crawl_field_get",
-                    )
+                body_c, pu = res[1], res[3] or url_c
+                level.extend(
+                    _process_page(body_c, pu, seed_url, add, _add_query_link, pages_out)
                 )
-        for link in extract_links(body_c, pu):
-            if not _same_scope(link, seed_url) or _SKIP_PREFIX.match(link) or _SKIP_EXT.search(link):
+
+
+def _process_page(body, page_url, seed_url, add, add_query_link, pages_out) -> List[str]:
+    """Offer one crawled page's inputs to *add*; return the links to follow."""
+    page = page_url.split("#")[0]
+    if pages_out is not None:
+        # Every crawled page is a place a stored record could render, even
+        # one with no parameter of its own (a /posts listing). The stored
+        # pass reads these back looking for its marker.
+        pages_out.add(page)
+    for form_t in extract_forms(body, page_url):
+        add(form_t)
+        for name in form_t.params:
+            if name.lower() in _STRUCTURAL_FIELD_NAMES:
                 continue
-            params = extract_params_from_url(link)
-            if params:
-                add(ScanTarget(url=link, method="GET", params=params, source="crawl_link"))
-        if _detect_fragment_usage(body_c):
-            add(
-                ScanTarget(
-                    url=pu.split("#")[0], method="GET", params=["#fragment"], source="crawl_fragment"
-                )
-            )
-        _enqueue(frontier, body_c, pu, depth + 1)
+            add(ScanTarget(url=page, method="GET", params=[name], source="crawl_field_get"))
+    links = [u for u in extract_links(body, page_url) if _crawlable(u, seed_url)]
+    for link in links:
+        add_query_link(link)
+    if _detect_fragment_usage(body):
+        add(ScanTarget(url=page, method="GET", params=["#fragment"], source="crawl_fragment"))
+    return links
 
 
 async def discover_targets(
@@ -1308,6 +1380,7 @@ async def discover_targets(
     seed_url: str,
     config: Config,
     pages_out=None,
+    out_of_scope: Optional[Set[str]] = None,
 ) -> List[ScanTarget]:
     """
     Build injectable targets from the seed URL.
@@ -1316,8 +1389,8 @@ async def discover_targets(
     - User URL path is respected (level1 only scans under /level1).
     - Full xss-game level fan-out only when seed is the site root.
     """
-    # Keyed by what the scanner actually drives — method, path and parameter
-    # set — not by the literal query string. ``?q=hi`` and ``?q=`` reach the
+    # Keyed by what the scanner actually drives - method, path and parameter
+    # set - not by the literal query string. ``?q=hi`` and ``?q=`` reach the
     # same handler and every request rewrites the query anyway, so keeping both
     # scans the parameter twice and reports the same XSS under two markers.
     seen: Dict[str, ScanTarget] = {}
@@ -1330,6 +1403,9 @@ async def discover_targets(
 
     def add(t: ScanTarget) -> None:
         if not _same_scope(t.url, seed_url):
+            same_host = urlparse(t.url).netloc == urlparse(seed_url).netloc
+            if out_of_scope is not None and same_host and t.params:
+                out_of_scope.add(t.url.split("?")[0].split("#")[0])
             return
         if _SKIP_EXT.search(t.url):
             return
@@ -1448,8 +1524,45 @@ async def discover_targets(
 
         # Writes a script makes. A single-page application ships no form and no
         # endpoint in its markup, so the call in the bundle is the only evidence
-        # of what it stores — and the bundle has to be fetched to read it.
+        # of what it stores - and the bundle has to be fetched to read it.
         bundle = "\n".join(await fetch_page_scripts(client, body, page_url))
+
+        # Read-side surface living in the *external* bundle, not the inline
+        # seed: an SPA ships almost nothing in its markup, so a GET endpoint it
+        # calls (``fetch('/api/items?term='…)``) and a URL parameter it reads
+        # client-side (``new URLSearchParams(location.search).get('view')``)
+        # exist only in the fetched script. The seed pass mined the inline HTML
+        # for both; without mining the bundle too, that whole surface is
+        # invisible - which is exactly how a real SPA hides its parameters.
+        if bundle.strip():
+            for cname in _detect_client_query_params(bundle):
+                add(
+                    ScanTarget(
+                        url=page_url.split("#")[0],
+                        method="GET",
+                        params=[cname],
+                        source="client_query",
+                    )
+                )
+            for ep in discover_js_endpoints(bundle, page_url)[:6]:
+                if not _same_scope(ep, seed_url):
+                    continue
+                ep_params = extract_params_from_url(ep)
+                if ep_params:
+                    # A GET endpoint whose query the bundle spells out: scan
+                    # those parameters directly.
+                    add(ScanTarget(url=ep, method="GET", params=ep_params, source="api_get"))
+                elif await _offer_api_body(client, ep):
+                    add(
+                        ScanTarget(
+                            url=ep,
+                            method="POST",
+                            params=list(API_BODY_FIELDS[:6]),
+                            data={f: "test" for f in API_BODY_FIELDS[:6]},
+                            source="api_json",
+                        )
+                    )
+
         writes = detect_js_endpoints(bundle, page_url)
         # One target per (endpoint, field): the stored pass tests a single
         # field per target, so folding the candidates into one params list
@@ -1464,7 +1577,7 @@ async def discover_targets(
             fields = rest if rest else []
             if not fields:
                 continue
-            ep = _concrete_resource(ep, seed_url)
+            ep = await _concrete_resource(client, ep, seed_url)
             for field in fields:
                 add(
                     ScanTarget(
@@ -1479,8 +1592,8 @@ async def discover_targets(
         # A client route is not a request. A hash-routed application keeps the
         # path and its query in the fragment, so neither the document nor a
         # crawl can name it: the server only ever receives ``/``. The bundle
-        # can — the router reads the key and the navigate call names the route
-        # — and that is the only path to a DOM XSS that fires without the
+        # can - the router reads the key and the navigate call names the route
+        # - and that is the only path to a DOM XSS that fires without the
         # server seeing the payload. Juice Shop's documented DOM XSS is exactly
         # this shape (``q`` → ``bypassSecurityTrustHtml`` → ``[innerHTML]``).
         hash_routed = bool(

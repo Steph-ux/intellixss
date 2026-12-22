@@ -8,7 +8,7 @@ return, and against the shapes that must resolve to nothing:
   "42"}}``);
 * a ``Location`` header for the created resource;
 * an id the scanner itself generated and posted, which is the only case where
-  a path can be built without the response saying so — and it is still the
+  a path can be built without the response saying so - and it is still the
   scanner's own value, so the delete can only reach its own record;
 * anything else resolves to no URL at all, so no pattern-derived guess can
   delete somebody else's record.

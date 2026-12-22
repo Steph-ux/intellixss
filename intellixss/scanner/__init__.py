@@ -1,4 +1,4 @@
-"""Scanner — main orchestrator and report helpers."""
+"""Scanner - main orchestrator and report helpers."""
 
 from .orchestrator import Scanner, result_to_json
 

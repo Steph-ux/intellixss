@@ -76,7 +76,7 @@ def main() -> int:
         out.append("| " + " | ".join(row) + " |")
     out.append("")
 
-    # Discovery (root-only) — a separate fixture, stated as a fixed result
+    # Discovery (root-only) - a separate fixture, stated as a fixed result
     # because it is a capability comparison, not a per-endpoint score.
     out.append("## Discovery (root-only)\n")
     out.append(
@@ -100,12 +100,12 @@ def main() -> int:
         "&` then each command against `http://127.0.0.1:8890/`.\n"
     )
 
-    out.append("## Whole site, root only — the realistic test\n")
+    out.append("## Whole site, root only - the realistic test\n")
     out.append(
         "The per-endpoint table hands each tool the exact vulnerable URL; under "
         "that artificial condition XSStrike matches IntelliXSS on the reflected "
         "endpoints. The real task is a **site**: `bench/site_range.py` puts four "
-        "XSS behind one root — three reflected (a link param, a filter param, a "
+        "XSS behind one root - three reflected (a link param, a filter param, a "
         "form two hops deep) and one stored (posted on a guestbook, rendered on "
         "`/posts`). Every tool is given only `http://host/`:\n"
     )
@@ -117,7 +117,7 @@ def main() -> int:
     out.append(
         "\nGiven a site rather than a list of exact injection points, IntelliXSS "
         "finds and proves every one; both competitors find none. This is where "
-        "the reflected-endpoint 'tie' with XSStrike disappears — it depends on "
+        "the reflected-endpoint 'tie' with XSStrike disappears - it depends on "
         "being handed the URL, which no real engagement does.\n"
     )
 
@@ -137,17 +137,17 @@ def main() -> int:
     out.append("| Scanner | Best stored invocation | Stored XSS |")
     out.append("|---|---|---|")
     out.append("| **IntelliXSS** | `-u / --write --crawl` | **detected** (write→render correlated across crawled pages) |")
-    out.append("| XSStrike | `-u / --crawl` | **not found** — no stored workflow exists (a completed miss) |")
-    out.append("| Dalfox | `sxss` + `url` (both tried) | **not found** — `sxss` does not complete; `url` mode completes and reports nothing on any endpoint |")
+    out.append("| XSStrike | `-u / --crawl` | **not found** - no stored workflow exists (a completed miss) |")
+    out.append("| Dalfox | `sxss` + `url` (both tried) | **not found** - `sxss` does not complete; `url` mode completes and reports nothing on any endpoint |")
     out.append(
         "\nXSStrike has no inject-here / verify-there mode, so it misses stored "
         "XSS by construction. Dalfox has a dedicated `sxss` mode, but it does not "
         "complete against this one-form board; its normal `url` mode *does* "
         "complete (it posts and checks the response) and reports nothing on the "
-        "write endpoint, the index, or the render page — a measured miss, not a "
+        "write endpoint, the index, or the render page - a measured miss, not a "
         "timeout. IntelliXSS finds it automatically from the root in minutes. So "
-        "on a corpus that includes stored XSS — the most severe class, and always "
-        "in scope in the real world — recall is **IntelliXSS 11/11, Dalfox "
+        "on a corpus that includes stored XSS - the most severe class, and always "
+        "in scope in the real world - recall is **IntelliXSS 11/11, Dalfox "
         "10/11, XSStrike 10/11**: a strict recall win over both. Reproduce: "
         "`python bench/stored_compare.py --dalfox-bin ./bin/dalfox "
         "--with-xsstrike ./XSStrike`.\n"

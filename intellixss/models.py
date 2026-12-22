@@ -24,6 +24,14 @@ class InjectionContext(str, Enum):
     CSS_VALUE = "css_value"
     TEXTAREA = "textarea"
     TITLE = "title"
+    # Other raw-text elements: content is literal text until the close tag, so a
+    # payload is live only once it closes the element and opens real markup -
+    # the same rule as textarea, with a different closing token per element.
+    RAWTEXT_XMP = "rawtext_xmp"
+    RAWTEXT_IFRAME = "rawtext_iframe"
+    RAWTEXT_NOEMBED = "rawtext_noembed"
+    RAWTEXT_NOFRAMES = "rawtext_noframes"
+    NOSCRIPT = "noscript"
     SCRIPT_TAG = "script_tag"
     URL_FRAGMENT = "url_fragment"
     JS_IN_ATTR = "js_in_attr"
@@ -51,6 +59,11 @@ _CONTEXT_LABELS = {
     InjectionContext.CSS_VALUE: "CSS block",
     InjectionContext.TEXTAREA: "textarea",
     InjectionContext.TITLE: "title tag",
+    InjectionContext.RAWTEXT_XMP: "xmp (raw text)",
+    InjectionContext.RAWTEXT_IFRAME: "iframe body (raw text)",
+    InjectionContext.RAWTEXT_NOEMBED: "noembed (raw text)",
+    InjectionContext.RAWTEXT_NOFRAMES: "noframes (raw text)",
+    InjectionContext.NOSCRIPT: "noscript (raw text, scripting on)",
     InjectionContext.SCRIPT_TAG: "script tag",
     InjectionContext.URL_FRAGMENT: "URL fragment (DOM)",
     InjectionContext.JS_IN_ATTR: "JS inside event attribute",
@@ -227,6 +240,7 @@ class ContextAnalysis:
     quote_char: str = ""  # '"' or "'" when inside a quoted attribute
     tag_name: str = ""  # enclosing tag when detectable
     attr_name: str = ""  # enclosing attribute when detectable
+    reflections: int = 0  # echoes of the canary in the page (0 = not counted)
     decodes_once: bool = False  # app URL-decodes input once before echoing
     csp: Optional["_CspInfo"] = None
 
@@ -413,7 +427,7 @@ class ScanTarget:
 
 @dataclass
 class ProbeOutcome:
-    """Outcome of one payload attempt — success or structured block info."""
+    """Outcome of one payload attempt - success or structured block info."""
 
     success: bool
     payload: str
@@ -486,9 +500,16 @@ class ScanResult:
     cleanup: List[Dict[str, Any]] = field(default_factory=list)
     # Blind / out-of-band beacon payloads delivered to injection points. Each
     # entry names the point and the correlation marker; none is a confirmed
-    # finding — execution happens out of band, where the operator's collaborator
+    # finding - execution happens out of band, where the operator's collaborator
     # observes it. Empty unless ``--blind`` was given.
     blind_deliveries: List[Dict[str, Any]] = field(default_factory=list)
+    inputs_tested: int = 0  # parameters and form fields, where a target is a page
+    # What was found but not tested, so silence is never mistaken for a pass:
+    # forms a read-only scan may not submit, and pages outside the scanned path.
+    skipped_writes: List[str] = field(default_factory=list)
+    skipped_scope: List[str] = field(default_factory=list)
+    interrupted: bool = False  # stopped by the user; the results are partial
+    browser_available: bool = True  # False when a wanted browser did not start
 
     @property
     def confirmed(self) -> List[XSSFinding]:
@@ -520,6 +541,11 @@ class ScanResult:
             "diagnoses": [d.to_dict() for d in self.diagnoses],
             "targets_tested": self.targets_tested,
             "errors": self.errors,
+            "inputs_tested": self.inputs_tested,
+            "skipped_writes": self.skipped_writes,
+            "skipped_scope": self.skipped_scope,
+            "interrupted": self.interrupted,
+            "browser_available": self.browser_available,
             "cleanup": self.cleanup,
             "blind_deliveries": self.blind_deliveries,
         }

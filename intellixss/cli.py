@@ -1,60 +1,40 @@
-"""CLI entry for IntelliXSS — rich, readable, scriptable.
+"""Command line: arguments, exit codes, reports. Display lives in ``ui.py``.
 
-Design goals
-------------
-* **Answer first.** The findings table leads; diagnosis noise comes after.
-* **Severity colour, not wall of text.** CVSS score + severity badge per finding.
-* **Honest states.** CONFIRMED (browser proved execution) vs REFLECTED (static
-  evidence only) vs STATIC (DOM source→sink analysis) are visually distinct.
-* **Never crash on a broken terminal.** Falls back to plain text when rich is
-  unavailable or output is redirected (``--json`` / pipes stay clean).
+Output for people goes through ``ui``; ``--json`` and ``--jsonl`` own stdout and
+nothing else is written there. Without rich installed a plain renderer is used.
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import os
+import re
 import sys
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Tuple
+from urllib.parse import urlsplit
 
 from colorama import Fore, Style, init as colorama_init
 
 from intellixss import __version__
 from intellixss.auth import AuthConfig, parse_header_string
 from intellixss.config import Config
-from intellixss.models import ScanResult, Severity, XSSFinding, reproduce_command
+from intellixss.models import ScanResult, reproduce_command
 from intellixss.report.html_report import write_html_report
-from intellixss.scanner.orchestrator import Scanner, result_to_json
-from intellixss.scanner.cleanup import cleanup_summary
+from intellixss.scanner.orchestrator import Scanner
 
 colorama_init(autoreset=True)
 
 try:
-    from rich.console import Console
-    from rich.panel import Panel
-    from rich.table import Table
-    from rich.text import Text
+    from intellixss import ui
+    from intellixss.ui import make_console as _console
+    from intellixss.ui import render_findings  # noqa: F401 - public entry point
 
     HAS_RICH = True
-except ImportError:  # pragma: no cover - optional
+except ImportError:  # pragma: no cover - rich missing: plain renderer
     HAS_RICH = False
-
-
-SEVERITY_STYLE = {
-    Severity.CRITICAL: "bold white on red",
-    Severity.HIGH: "bold red",
-    Severity.MEDIUM: "bold yellow",
-    Severity.LOW: "cyan",
-    Severity.INFO: "dim",
-}
-
-VERIFIED_STYLE = {
-    "CONFIRMED": "bold green",
-    "REFLECTED": "yellow",
-    "STATIC": "magenta",
-}
 
 
 # ----------------------------------------------------------------------
@@ -65,159 +45,167 @@ VERIFIED_STYLE = {
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="intellixss",
-        description=(
-            f"IntelliXSS v{__version__} — HTML5-aware XSS scanner. "
-            "Context detection, marker-causal browser confirmation, "
-            "stored/JSON/GraphQL/upload plugins, encoding escalation."
+        usage="intellixss [options] URL [URL ...]",
+        description="Finds XSS and proves it in a real browser. Read-only unless you add --write.",
+        formatter_class=lambda prog: argparse.RawDescriptionHelpFormatter(
+            prog, max_help_position=30
         ),
-        formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "examples:\n"
-            "  intellixss -u https://xss-game.appspot.com/level1\n"
-            "  intellixss -u https://target/ --deep -w 6 -r 6 --html report.html\n"
-            "  intellixss -u https://app/ --cookie 'session=abc' --no-browser\n"
-        ),
-    )
-    p.add_argument("-u", "--url", help="Target URL (path-scoped discovery)")
-    p.add_argument(
-        "-l",
-        "--list",
-        help="File with URLs (one per line); '-' reads from stdin",
-    )
-    p.add_argument(
-        "--pipe",
-        action="store_true",
-        help="Read target URLs from stdin, one per line (for recon pipelines)",
-    )
-
-    out = p.add_argument_group("reporting")
-    out.add_argument("-o", "--output", help="Write JSON report to path")
-    out.add_argument("--html", help="Write HTML report to path")
-    out.add_argument(
-        "--json", action="store_true", help="Print JSON to stdout and nothing else"
-    )
-    out.add_argument(
-        "--jsonl",
-        action="store_true",
-        help=(
-            "Stream one compact JSON object per finding to stdout as each URL "
-            "completes (line-delimited) — for recon pipelines"
+            "  intellixss 'https://site.com/page?id=1'\n"
+            "  intellixss https://site.com --crawl --html report.html\n"
+            "  intellixss https://site.com --cookie 'session=abc'\n"
+            "  cat urls.txt | intellixss --jsonl\n\n"
+            "exit codes: 0 nothing found, 1 XSS found, 2 the scan could not run\n"
         ),
     )
 
-    perf = p.add_argument_group("performance")
-    perf.add_argument("-r", "--rate", type=float, default=4.0, help="Req/s (default 4)")
-    perf.add_argument("-w", "--workers", type=int, default=4, help="Workers (default 4)")
-    perf.add_argument("--timeout", type=float, default=12.0, help="Per-request timeout (s)")
-    perf.add_argument(
-        "--max-payloads",
-        type=int,
-        default=25,
-        help="Payloads per parameter per stage (default 25)",
+    what = p.add_argument_group("what to scan")
+    what.add_argument("targets", nargs="*", metavar="URL", help="Page or site to scan")
+    what.add_argument("-u", "--url", metavar="URL", help="Same as giving the URL directly")
+    what.add_argument(
+        "-l", "--list", metavar="FILE", help="Read URLs from a file, one per line ('-' for stdin)"
     )
-    perf.add_argument(
-        "--retries", type=int, default=2, help="Transient network retries (default 2)"
+    what.add_argument("--pipe", action="store_true", help="Read URLs from stdin")
+    what.add_argument(
+        "--crawl",
+        action="store_true",
+        help="Follow the site's links and test every page, not just this one",
     )
-    perf.add_argument(
+    what.add_argument(
+        "--crawl-depth", type=_positive_int, default=2, metavar="N",
+        help="How many links deep --crawl goes (default 2)",
+    )
+    what.add_argument(
+        "--guess-params",
+        action="store_true",
+        help="Also try common parameter names the page does not show",
+    )
+
+    how = p.add_argument_group("how to test")
+    how.add_argument(
+        "--deep",
+        action="store_true",
+        help="Also test headers, redirects, JSON, GraphQL and uploads",
+    )
+    how.add_argument(
+        "--write",
+        dest="writes",
+        action="store_true",
+        help="Allow requests that create data on the target (forms, stored XSS)",
+    )
+    how.add_argument(
+        "-a", "--aggressive",
+        action="store_true",
+        help="Do not stop at the first hit, try every payload",
+    )
+    how.add_argument(
+        "--no-browser",
+        dest="use_browser",
+        action="store_false",
+        default=True,
+        help="Faster, but nothing is confirmed",
+    )
+    # The default. Kept so existing command lines still parse.
+    how.add_argument(
+        "--browser", dest="use_browser", action="store_true", help=argparse.SUPPRESS
+    )
+    how.add_argument(
+        "--blind", dest="blind_url", default="", metavar="URL",
+        help="Send payloads that call back to your listener (interactsh, XSS Hunter)",
+    )
+    how.add_argument(
+        "--blind-header", action="store_true", help="With --blind, use request headers too"
+    )
+
+    show = p.add_argument_group("results")
+    show.add_argument("--html", metavar="FILE", help="Save an HTML report")
+    show.add_argument("-o", "--output", metavar="FILE", help="Save a JSON report")
+    show.add_argument("--json", action="store_true", help="Print JSON only")
+    show.add_argument(
+        "--jsonl", action="store_true", help="Print one JSON object per finding, as they come"
+    )
+    show.add_argument("--no-detail", action="store_true", help="One line per finding")
+    show.add_argument("-s", "--silent", action="store_true", help="Print findings only")
+    show.add_argument(
+        "-v", "--verbose", action="store_true", help="Show evidence and every step of the scan"
+    )
+
+    auth = p.add_argument_group("signing in")
+    auth.add_argument("--cookie", default="", metavar="'A=B; C=D'", help="Session cookies")
+    auth.add_argument("--bearer", default="", metavar="TOKEN", help="Bearer token")
+    auth.add_argument("--basic", default="", metavar="USER:PASS", help="HTTP Basic login")
+    auth.add_argument(
+        "--header", action="append", default=[], metavar="'NAME: VALUE'",
+        help="Extra header, repeatable",
+    )
+    auth.add_argument("--login-url", default="", metavar="URL", help="Login form to submit first")
+    auth.add_argument("--username", default="", help="Login form user name")
+    auth.add_argument("--password", default="", help="Login form password")
+    auth.add_argument(
+        "--username-field", default="username", metavar="NAME",
+        help="Field holding the user name (default username)",
+    )
+    auth.add_argument(
+        "--password-field", default="password", metavar="NAME",
+        help="Field holding the password (default password)",
+    )
+
+    net = p.add_argument_group("network and speed")
+    net.add_argument(
+        "-r", "--rate", type=_positive_float, default=4.0, metavar="N",
+        help="Requests per second (default 4)",
+    )
+    net.add_argument(
+        "-w", "--workers", type=_positive_int, default=4, metavar="N",
+        help="Inputs tested at once (default 4)",
+    )
+    net.add_argument(
+        "--proxy", default="", metavar="URL",
+        help="Send everything through a proxy, e.g. http://127.0.0.1:8080",
+    )
+    net.add_argument(
+        "-k", "--insecure", action="store_true", help="Accept untrusted TLS certificates"
+    )
+    net.add_argument(
+        "--timeout", type=_positive_float, default=12.0, metavar="S",
+        help="Seconds to wait for an answer (default 12)",
+    )
+    net.add_argument(
+        "--retries", type=int, default=2, metavar="N", help="Retries after a failure (default 2)"
+    )
+    net.add_argument(
         "--no-adaptive",
         dest="adaptive",
         action="store_false",
         default=True,
-        help="Disable adaptive throttling (back off on 429/503)",
+        help="Do not slow down when the site answers 429 or 503",
     )
-
-    scan = p.add_argument_group("scanning")
-    scan.add_argument(
-        "-a",
-        "--aggressive",
-        action="store_true",
-        help="Keep trying after a hit (all payloads, all params)",
+    net.add_argument(
+        "--max-payloads", type=_positive_int, default=25, metavar="N",
+        help="Payloads per input and technique (default 25)",
     )
-    scan.add_argument(
-        "--guess-params",
-        action="store_true",
-        help="Try conventional parameter names the page never links to",
+    net.add_argument(
+        "--max-confirm", type=int, default=12, metavar="N",
+        help="Pages the browser may open per host (default 12)",
     )
-    scan.add_argument("-v", "--verbose", action="store_true", help="Debug output")
-    scan.add_argument("-s", "--silent", action="store_true", help="Only findings")
-    scan.add_argument(
-        "--browser", dest="use_browser", action="store_true", default=True
-    )
-    scan.add_argument(
-        "--no-browser",
-        dest="use_browser",
-        action="store_false",
-        help="Skip Playwright confirmation (faster, less proof)",
-    )
-    scan.add_argument(
-        "--deep",
-        action="store_true",
-        help="Also run header, redirect, JSON, GraphQL and upload plugins",
-    )
-    scan.add_argument(
-        "--crawl",
-        action="store_true",
-        help=(
-            "Follow same-origin links from the seed and scan every page's own "
-            "forms and parameters, not just the seed's (depth --crawl-depth)"
-        ),
-    )
-    scan.add_argument(
-        "--crawl-depth",
-        type=int,
-        default=2,
-        help="Link-following depth for --crawl (default 2)",
-    )
-    scan.add_argument(
-        "--blind",
-        dest="blind_url",
-        default="",
-        metavar="URL",
-        help=(
-            "Out-of-band (blind) XSS: deliver beacon payloads to an operator "
-            "collaborator host (interactsh/OAST, XSS Hunter, Burp). Delivered, "
-            "not confirmed — watch your listener for the ixm... marker"
-        ),
-    )
-    scan.add_argument(
-        "--blind-header",
-        action="store_true",
-        help="With --blind, also inject blind beacons into request headers",
-    )
-    scan.add_argument(
-        "--write",
-        dest="writes",
-        action="store_true",
-        help=(
-            "Allow POST/PUT/PATCH/DELETE payloads (stored, upload, JSON and "
-            "GraphQL sinks). Off by default: a scan only reads the target"
-        ),
-    )
-    scan.add_argument(
-        "--max-confirm",
-        type=int,
-        default=12,
-        help="Max browser navigations per host (default 12)",
-    )
-
-    auth = p.add_argument_group("authentication")
-    auth.add_argument("--cookie", default="", help="Cookie string: a=b; c=d")
-    auth.add_argument("--bearer", default="", help="Bearer / JWT token")
-    auth.add_argument("--basic", default="", help="HTTP Basic user:pass")
-    auth.add_argument(
-        "--header",
-        action="append",
-        default=[],
-        help="Custom header 'Name: value' (repeatable)",
-    )
-    auth.add_argument("--login-url", default="", help="Form login URL path or full URL")
-    auth.add_argument("--username", default="", help="Form login username")
-    auth.add_argument("--password", default="", help="Form login password")
-    auth.add_argument("--username-field", default="username")
-    auth.add_argument("--password-field", default="password")
 
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return p
+
+
+def _positive_int(raw: str) -> int:
+    value = int(raw)
+    if value < 1:
+        raise argparse.ArgumentTypeError("must be 1 or more")
+    return value
+
+
+def _positive_float(raw: str) -> float:
+    value = float(raw)
+    if not 0 < value < float("inf"):
+        raise argparse.ArgumentTypeError("must be more than 0")
+    return value
 
 
 # ----------------------------------------------------------------------
@@ -225,342 +213,11 @@ def build_parser() -> argparse.ArgumentParser:
 # ----------------------------------------------------------------------
 
 
-def _console() -> "Console":
-    # rich enters "legacy Windows" mode inside the PowerShell 5 host, where it
-    # writes styled text straight to a cp1252 stream. The tool's own strings
-    # carry "-", "..." and "->" as their UTF-8 forms, so the first styled line
-    # under that host raised UnicodeEncodeError and killed the scan after the
-    # work was done. Opting out keeps rich emitting ANSI instead, which the
-    # host passes through unchanged.
-    return Console(
-        force_terminal=sys.stdout.isatty(),
-        force_interactive=False,
-        legacy_windows=False,
-        soft_wrap=False,
-        highlight=False,
-    )
-
-
-def render_summary(result: ScanResult, console: "Console") -> None:
-    """The bottom line: how many findings, how bad, how solid."""
-    counts = result.counts_by_severity()
-    confirmed = len(result.confirmed)
-    total = len(result.findings)
-
-    if not total:
-        head = Text("No XSS confirmed", style="bold yellow")
-        body = Text()
-        body.append(f"{result.targets_tested} target(s) tested, ")
-        body.append(f"{len(result.diagnoses)} block diagnosis(es).\n")
-        if result.waf:
-            body.append(f"WAF detected: {result.waf}\n", style="yellow")
-        body.append(
-            "Nothing executed. See the diagnosis table below for what each "
-            "parameter hit (encoding, stripping, WAF, no reflection).",
-            style="dim",
-        )
-        console.print(Panel(body, title=head, border_style="yellow"))
-        return
-
-    head = Text(f"{total} finding(s)", style="bold")
-    if confirmed:
-        head.append(f" — {confirmed} browser-confirmed", style="bold green")
-    else:
-        # Every finding below is a lead. Saying it in the headline keeps the
-        # count from being read as proof.
-        head.append(" — none browser-confirmed (leads only)", style="bold yellow")
-    if result.max_severity:
-        head.append("   max ")
-        head.append(
-            f" {result.max_severity.value.upper()} ",
-            style=SEVERITY_STYLE[result.max_severity],
-        )
-
-    body = Text()
-    for sev in (Severity.CRITICAL, Severity.HIGH, Severity.MEDIUM, Severity.LOW, Severity.INFO):
-        n = counts.get(sev.value, 0)
-        if n:
-            body.append(f" {sev.value.upper()} ", style=SEVERITY_STYLE[sev])
-            body.append(f" {n}   ")
-    body.append("\n\n", style="")
-    body.append(
-        f"targets={result.targets_tested}  requests={result.stats.requests}  "
-        f"payloads={result.stats.payloads_sent}  "
-        f"duration={result.stats.duration:.1f}s  "
-        f"({result.stats.req_per_sec}/s)",
-        style="dim",
-    )
-    console.print(Panel(body, title=head, border_style="green"))
-
-
-def render_findings(result: ScanResult, console: "Console", verbose: bool = False) -> None:
-    if not result.findings:
-        return
-
-    table = Table(
-        title="Findings",
-        title_style="bold",
-        show_lines=True,
-        header_style="bold cyan",
-        expand=True,
-    )
-    table.add_column("#", width=3, justify="right")
-    table.add_column("Sev", width=9)
-    table.add_column("CVSS", width=5, justify="center")
-    table.add_column("Proof", width=10)
-    table.add_column("Type", width=20)
-    table.add_column("Param", width=14)
-    table.add_column("Context / endpoint", ratio=3)
-
-    ordered = sorted(
-        result.findings,
-        key=lambda f: (not f.browser_confirmed, -f.cvss["score"], f.url),
-    )
-    for i, f in enumerate(ordered, 1):
-        sev = f.severity
-        endpoint = Text()
-        endpoint.append(f.parameter, style="bold")
-        endpoint.append(f"  {f.method}  ", style="dim")
-        endpoint.append(f.url, style="cyan")
-        endpoint.append(f"\n{f.context.label}", style="dim")
-        if f.waf:
-            endpoint.append(f"  ·  via {f.waf}", style="yellow")
-        if f.trigger:
-            endpoint.append(f"  ·  trigger={f.trigger}", style="dim")
-
-        table.add_row(
-            str(i),
-            Text(f.severity.value.upper(), style=SEVERITY_STYLE[sev]),
-            f"{f.cvss['score']:.1f}",
-            Text(f.verified_label, style=VERIFIED_STYLE.get(f.verified_label, "")),
-            f.vulnerability_type,
-            f.parameter,
-            endpoint,
-        )
-    console.print(table)
-
-    # Detail blocks (payload + evidence + remediation) — what an operator needs
-    console.print()
-    for i, f in enumerate(ordered, 1):
-        console.print(_detail_panel(i, f, verbose))
-
-    if not any(f.browser_confirmed for f in ordered):
-        console.print(
-            "[yellow]None confirmed in a browser. Treat REFLECTED entries as "
-            "leads: static HTML evidence is strong, but only a dialog carrying "
-            "the marker proves execution.[/yellow]"
-        )
-        if not any(f.method.upper() == "GET" for f in ordered):
-            console.print(
-                "[dim]Non-GET findings cannot be replayed by navigation — POST "
-                "payloads are recorded without browser proof.[/dim]"
-            )
-
-
-def _detail_panel(idx: int, f: XSSFinding, verbose: bool) -> "Panel":
-    cvss = f.cvss
-    title = Text()
-    title.append(f"[{idx}] ", style="bold")
-    title.append(f"{f.severity.value.upper()} ", style=SEVERITY_STYLE[f.severity])
-    title.append(f"cvss {cvss['score']:.1f}  ")
-    title.append(f.vulnerability_type, style="bold")
-    title.append(f"  ({f.verified_label})", style=VERIFIED_STYLE.get(f.verified_label, ""))
-
-    body = Text()
-    body.append("URL      ", style="dim")
-    body.append(f"{f.url}\n", style="cyan")
-    body.append("Payload  ", style="dim")
-    body.append(f"{f.payload}\n", style="bold")
-    if f.marker:
-        body.append("Marker   ", style="dim")
-        body.append(f"{f.marker}\n", style="green")
-    if f.trigger:
-        body.append("Trigger  ", style="dim")
-        body.append(f"{f.trigger}\n")
-    body.append("Evidence ", style="dim")
-    body.append(f"{(f.evidence or '')[:300]}\n")
-    body.append("CVSS     ", style="dim")
-    body.append(f"{cvss['vector']}\n", style="dim")
-    body.append("Repro    ", style="dim")
-    body.append(f"{reproduce_command(f)}\n", style="cyan")
-    if f.filters_bypassed:
-        body.append("Bypassed ", style="dim")
-        body.append(", ".join(x.label for x in f.filters_bypassed) + "\n", style="yellow")
-    if verbose and f.notes:
-        body.append("Notes    ", style="dim")
-        body.append("; ".join(f.notes) + "\n", style="dim")
-    body.append("Fix      ", style="dim")
-    body.append(_remediation(f), style="green")
-
-    return Panel(body, title=title, border_style=SEVERITY_STYLE[f.severity], expand=True)
-
-
-def _remediation(f: XSSFinding) -> str:
-    vtype = f.vulnerability_type
-    ctx = f.context.value
-    if vtype in ("stored", "stored_client", "stored_or_post"):
-        return (
-            "Context-aware output encoding on render; sanitize stored content "
-            "with a vetted HTML sanitizer (DOMPurify server-side equivalent); "
-            "CSP with nonces as defence in depth."
-        )
-    if vtype == "dom":
-        return (
-            "Avoid source-to-sink assignment: use textContent or a sanitizer "
-            "before innerHTML; validate the fragment against an allowlist."
-        )
-    if vtype == "header_reflected":
-        return "Never echo request headers into HTML; encode all output."
-    if vtype in ("json_body", "graphql"):
-        return (
-            "Encode values at the rendering layer, not the API layer; serve "
-            "JSON with application/json and charset."
-        )
-    if vtype == "file_upload_xss":
-        return (
-            "Serve uploads from a separate origin with Content-Disposition: attachment, "
-            "and reject SVG/HTML content types."
-        )
-    if vtype == "open_redirect_xss":
-        return "Allowlist redirect targets; never pass user input to location.href."
-    if ctx.startswith("js"):
-        return (
-            "Encode for the JS context (JSON-encode then escape </script>); "
-            "avoid inline script with user data."
-        )
-    if ctx.startswith("html_attr"):
-        return (
-            "HTML-attribute-encode all dynamic attribute values and always quote them."
-        )
-    return (
-        "Context-aware output encoding (HTML entity encode for text nodes), "
-        "plus a strict CSP with nonces."
-    )
-
-
-def render_diagnoses(result: ScanResult, console: "Console") -> None:
-    if not result.diagnoses:
-        return
-    # The title describes the *diagnoses*, not the scan: a scan can hold
-    # findings and still have blocked parameters, so it never claims that
-    # nothing executed when something did.
-    table = Table(
-        title="Diagnostics" if result.findings else "Why nothing executed here",
-        title_style="bold",
-        header_style="bold cyan",
-        expand=True,
-    )
-    table.add_column("Reason", width=16)
-    table.add_column("HTTP", width=5, justify="center")
-    table.add_column("Signal", ratio=4)
-    table.add_column("Suggestion", ratio=2)
-
-    for d in result.diagnoses[:40]:
-        reason_style = {
-            "waf_page": "red",
-            "rate_limited": "yellow",
-            "challenge": "yellow",
-            "network_error": "red",
-            "no_reflection": "dim",
-            "filtered_payload": "yellow",
-            "char_encoded": "magenta",
-            "char_stripped": "magenta",
-        }.get(d.reason.value, "")
-        signal = Text((d.detail or "")[:220])
-        if d.signals:
-            signal.append("\n" + ", ".join(d.signals[:6]), style="dim")
-        table.add_row(
-            Text(d.reason.value, style=reason_style),
-            str(d.status or ""),
-            signal,
-            d.suggestion or "",
-        )
-    console.print(table)
-
-
-def render_cleanup(result: ScanResult, console: "Console") -> None:
-    """What the scan wrote, what it removed, and what it could not.
-
-    A writing scan creates records on the target. Saying nothing about them
-    leaves someone to discover them by hand, so every one is listed: the ones
-    removed, and the ones that are still there with the reason it could not be
-    otherwise.
-    """
-    if not result.cleanup:
-        return
-    summary = cleanup_summary(result.cleanup)
-    table = Table(
-        title="Records created by this scan",
-        title_style="bold",
-        header_style="bold cyan",
-        expand=True,
-    )
-    table.add_column("Surface", width=20)
-    table.add_column("Created at", ratio=3)
-    table.add_column("Removed", width=8, justify="center")
-    table.add_column("Note", ratio=3)
-    for row in result.cleanup:
-        removed = bool(row.get("removed"))
-        note = row.get("reason") or ""
-        if not row.get("cleanable") and not note:
-            note = "no identifier in the create response"
-        table.add_row(
-            Text(str(row.get("surface") or ""), style="dim"),
-            str(row.get("create_url") or "")[:120],
-            Text("yes", style="green") if removed else Text("no", style="yellow"),
-            note,
-        )
-    console.print(table)
-    if summary["uncleanable"] or summary["removed"] < summary["records"]:
-        console.print(
-            f"  {summary['records']} record(s) written, {summary['removed']} removed, "
-            f"{summary['records'] - summary['removed']} left on the target — "
-            "remove them by hand from the surfaces listed above.",
-            style="yellow",
-        )
-
-
-def render_blind(result: ScanResult, console: "Console") -> None:
-    """Out-of-band beacons this scan delivered — explicitly unconfirmed.
-
-    A blind payload fires where the scanner never looks, so these are not
-    findings: they are deliveries. The operator watches their collaborator for
-    the marker, and the row says which parameter carried it.
-    """
-    if not result.blind_deliveries:
-        return
-    table = Table(
-        title="Blind payloads delivered (UNCONFIRMED — watch your OOB listener)",
-        title_style="bold yellow",
-        header_style="bold cyan",
-        expand=True,
-    )
-    table.add_column("Via", width=7)
-    table.add_column("Point", ratio=3)
-    table.add_column("Marker", width=14)
-    table.add_column("Beacon", ratio=3)
-    for d in result.blind_deliveries:
-        point = f"{d.get('method', '')} {d.get('parameter', '')}".strip()
-        table.add_row(
-            Text(str(d.get("via") or ""), style="dim"),
-            f"{point}  {str(d.get('url') or '')[:60]}",
-            Text(str(d.get("marker") or ""), style="magenta"),
-            str(d.get("oob") or ""),
-        )
-    console.print(table)
-    console.print(
-        f"  {len(result.blind_deliveries)} beacon(s) delivered. These are NOT "
-        "confirmed: execution, if any, happens in another user's browser. A hit "
-        "on your collaborator for one of the markers above is the proof.",
-        style="yellow",
-    )
-
-
 def jsonl_lines(result: ScanResult) -> List[dict]:
     """Compact, line-delimited records for one scanned URL.
 
     One object per finding, highest severity first, plus one per blind delivery
-    — each tagged with ``kind`` so a pipeline can tell a confirmed/reflected
+    - each tagged with ``kind`` so a pipeline can tell a confirmed/reflected
     finding from an unconfirmed out-of-band delivery. Flat and compact on
     purpose: these are meant to be ``grep``/``jq``'d a line at a time, streamed
     as each URL finishes rather than buffered into one document.
@@ -632,7 +289,7 @@ def render_plain(result: ScanResult) -> None:
         print(f"    repro:   {reproduce_command(f)}")
     if result.blind_deliveries:
         print(
-            f"\n--- blind payloads delivered (UNCONFIRMED — watch your OOB "
+            f"\n--- blind payloads delivered (UNCONFIRMED - watch your OOB "
             f"listener): {len(result.blind_deliveries)} ---"
         )
         for d in result.blind_deliveries:
@@ -650,50 +307,127 @@ def render_plain(result: ScanResult) -> None:
 # ----------------------------------------------------------------------
 
 
-async def _run_one(url: str, cfg: Config, quiet: bool) -> tuple[ScanResult, int]:
+async def _run_one(
+    url: str, cfg: Config, quiet: bool, position: Tuple[int, int] = (1, 1)
+) -> Tuple[ScanResult, int]:
     scanner = Scanner(cfg)
     # ``quiet`` means the caller owns stdout (``--json``): nothing from the
     # scanner may reach it, or the document stops being valid JSON.
     scanner._mute = quiet
-    result = await scanner.scan(url)
+    view = None
+    if HAS_RICH and not quiet:
+        view = scanner.view = ui.ScanView(_console(), cfg, position)
+        view.start(url)
+    try:
+        result = await scanner.scan(url)
+    except asyncio.CancelledError:
+        # Ctrl-C. What was found so far took real requests to find: show it.
+        result = scanner.result or ScanResult(target_url=url)
+        result.interrupted = True
+    finally:
+        if view:
+            view.stop()
 
-    if not cfg.silent and not quiet:
-        if HAS_RICH:
-            console = _console()
-            console.print()
-            render_summary(result, console)
-            render_findings(result, console, verbose=cfg.verbose)
-            render_cleanup(result, console)
-            render_blind(result, console)
-            render_diagnoses(result, console)
+    if not quiet and not cfg.silent:
+        if view:
+            ui.render_result(result, view.console, cfg, tips=position[1] == 1)
         else:
             render_plain(result)
+    return result, _exit_code(result)
 
-        if cfg.output:
-            Path(cfg.output).parent.mkdir(parents=True, exist_ok=True)
-            Path(cfg.output).write_text(result_to_json(result), encoding="utf-8")
-            _say(f"JSON report  -> {cfg.output}", quiet)
-        if cfg.html_report:
-            path = write_html_report(result, cfg.html_report, version=__version__)
-            _say(f"HTML report  -> {path}", quiet)
-    else:
-        if cfg.output:
-            Path(cfg.output).parent.mkdir(parents=True, exist_ok=True)
-            Path(cfg.output).write_text(result_to_json(result), encoding="utf-8")
-        if cfg.html_report:
-            write_html_report(result, cfg.html_report, version=__version__)
 
-    rc = 0
+def _exit_code(result: ScanResult) -> int:
     if result.findings:
-        rc = 1  # findings found — useful exit code for CI
-    elif result.errors and result.targets_tested == 0:
-        rc = 2  # could not scan
-    return result, rc
+        return 1  # findings found - useful exit code for CI
+    if result.interrupted:
+        return 130
+    if result.errors and result.targets_tested == 0:
+        return 2  # could not scan
+    return 0
 
 
-def _say(msg: str, quiet: bool) -> None:
-    if not quiet:
-        print(f"{Fore.CYAN}{msg}{Style.RESET_ALL}")
+def _worst(a: int, b: int) -> int:
+    """Combine exit codes: an incomplete run outranks findings, then errors."""
+    order = [0, 1, 2, 130]
+    return max(a, b, key=order.index)
+
+
+def write_reports(results: List[ScanResult], cfg: Config) -> List[str]:
+    """Write ``-o`` and ``--html`` for every target scanned so far.
+
+    Called after each target, so a long run that is cut short still leaves a
+    report. One target gives the same JSON object as before; several give a
+    list, the shape ``--json`` prints.
+    """
+    written: List[str] = []
+    if cfg.output:
+        path = Path(cfg.output)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(_as_json(results), encoding="utf-8")
+        written.append(f"JSON report  {path}")
+    if cfg.html_report:
+        path = write_html_report(merge_results(results), cfg.html_report, version=__version__)
+        written.append(f"HTML report  {path}")
+    return written
+
+
+def _as_json(results: List[ScanResult]) -> str:
+    docs = [r.to_dict() for r in results]
+    return json.dumps(docs[0] if len(docs) == 1 else docs, indent=2)
+
+
+def merge_results(results: List[ScanResult]) -> ScanResult:
+    """One result standing for a whole run, for a single report."""
+    if len(results) == 1:
+        return results[0]
+    merged = ScanResult(target_url=f"{len(results)} targets")
+    for r in results:
+        merged.findings += r.findings
+        merged.diagnoses += r.diagnoses
+        merged.targets_tested += r.targets_tested
+        merged.inputs_tested += r.inputs_tested
+        merged.skipped_writes += r.skipped_writes
+        merged.skipped_scope += r.skipped_scope
+        merged.errors += [f"{r.target_url}: {e}" for e in r.errors]
+        merged.cleanup += r.cleanup
+        merged.blind_deliveries += r.blind_deliveries
+        merged.interrupted |= r.interrupted
+        merged.stats.requests += r.stats.requests
+        merged.stats.payloads_sent += r.stats.payloads_sent
+        # Scans run one after the other, so durations add up.
+        merged.stats.finished_at += r.stats.duration
+    merged.waf = ", ".join(dict.fromkeys(r.waf for r in results if r.waf))
+    # ``duration`` is finished - started, and a zero start means "never ran".
+    merged.stats.started_at = 1.0
+    merged.stats.finished_at += 1.0
+    return merged
+
+
+def _error(msg: str) -> None:
+    print(f"{Fore.RED}{msg}{Style.RESET_ALL}", file=sys.stderr)
+
+
+def normalize_target(raw: str) -> str:
+    """The URL the user meant, or ``ValueError`` saying what is wrong with it.
+
+    ``site.com/page`` is what people type. A missing scheme becomes https, or
+    http for a local address, where TLS is the exception.
+    """
+    url = raw.strip()
+    if not re.match(r"[A-Za-z][A-Za-z0-9+.-]*://", url):
+        host = url.split("/", 1)[0].split("?", 1)[0]
+        local = re.match(r"(localhost|\[?::1\]?|\d+\.\d+\.\d+\.\d+)(:\d+)?$", host)
+        url = f"{'http' if local else 'https'}://{url}"
+    try:
+        parts = urlsplit(url)
+        host, _port = parts.hostname, parts.port
+    except ValueError:
+        host, parts = None, None
+    if not host or re.search(r"\s", parts.netloc):
+        raise ValueError(f"Not a valid URL: {raw}")
+    if parts.scheme.lower() not in ("http", "https"):
+        raise ValueError(f"Only http and https can be scanned: {raw}")
+    return url
 
 
 def _parse_url_lines(text: str) -> List[str]:
@@ -743,8 +477,8 @@ _BENIGN_ORPHAN_FUTURE_MARKERS = (
 def _is_benign_orphan_future(message: str, exc: Optional[BaseException]) -> bool:
     """True for asyncio's "Future exception was never retrieved" nav noise.
 
-    Only that exact benign case — a leaked Playwright navigation future from a
-    cancelled probe — is matched; every other loop exception is left alone so a
+    Only that exact benign case - a leaked Playwright navigation future from a
+    cancelled probe - is matched; every other loop exception is left alone so a
     real failure still surfaces.
     """
     if message != "Future exception was never retrieved":
@@ -784,20 +518,20 @@ async def async_main(argv: Optional[List[str]] = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
-    urls: List[str] = []
+    urls: List[str] = list(args.targets)
     if args.url:
         urls.append(args.url)
     if args.list and args.list != "-":
         path = Path(args.list)
         if not path.is_file():
-            print(f"{Fore.RED}URL list not found: {args.list}{Style.RESET_ALL}")
-            return 1
+            _error(f"URL list not found: {args.list}")
+            return 2
         urls.extend(_parse_url_lines(path.read_text(encoding="utf-8", errors="replace")))
 
     # Stdin: either asked for explicitly (``--pipe`` / ``-l -``) or detected
     # because stdin is a pipe and no target was named on the command line. The
     # auto-detect is what lets ``cat urls.txt | intellixss`` work with no flag,
-    # the way a recon pipeline expects — but only when nothing else gave a URL,
+    # the way a recon pipeline expects - but only when nothing else gave a URL,
     # so an interactive run with no args still prints help instead of blocking
     # on a read.
     want_stdin = args.pipe or args.list == "-"
@@ -809,10 +543,24 @@ async def async_main(argv: Optional[List[str]] = None) -> int:
         except Exception:
             pass
 
-    urls = _dedupe_preserving_order(urls)
+    asked = len(urls)
+    valid: List[str] = []
+    for raw in urls:
+        try:
+            valid.append(normalize_target(raw))
+        except ValueError as exc:
+            _error(str(exc))
+    urls = _dedupe_preserving_order(valid)
     if not urls:
-        parser.print_help()
-        return 1
+        if not asked:
+            if HAS_RICH:
+                ui.render_quickstart(_console(stderr=True))
+            else:
+                parser.print_help(sys.stderr)
+        return 2
+    if args.proxy and not re.match(r"https?://[^/\s]+", args.proxy):
+        _error("--proxy needs a full URL, for example http://127.0.0.1:8080")
+        return 2
 
     custom_headers = {}
     for h in args.header or []:
@@ -840,6 +588,7 @@ async def async_main(argv: Optional[List[str]] = None) -> int:
         # scanner's own progress log writes to stdout too, so it has to be
         # silenced here, not only at render time.
         silent=args.silent or args.json or args.jsonl,
+        no_detail=args.no_detail,
         timeout=args.timeout,
         max_payloads_per_param=args.max_payloads,
         output=args.output,
@@ -850,6 +599,8 @@ async def async_main(argv: Optional[List[str]] = None) -> int:
         auth=auth,
         retries=args.retries,
         adaptive_throttle=args.adaptive,
+        proxy=args.proxy,
+        verify_tls=not args.insecure,
         max_confirm_per_host=args.max_confirm,
         blind_url=getattr(args, "blind_url", "") or "",
         blind_header=getattr(args, "blind_header", False),
@@ -857,34 +608,32 @@ async def async_main(argv: Optional[List[str]] = None) -> int:
         max_crawl_depth=getattr(args, "crawl_depth", 2),
     )
 
-    if args.jsonl:
-        import json
-
-        code = 0
-        for url in urls:
+    machine = args.json or args.jsonl
+    results: List[ScanResult] = []
+    code = 0
+    written: List[str] = []
+    for i, url in enumerate(urls, 1):
+        if machine:
             result, rc = await _run_one(url, cfg, quiet=True)
-            code = max(code, rc)
+        else:
+            result, rc = await _run_one(url, cfg, quiet=False, position=(i, len(urls)))
+        results.append(result)
+        code = _worst(code, rc)
+        written = write_reports(results, cfg)
+        if args.jsonl:
             for line in jsonl_lines(result):
                 print(json.dumps(line, separators=(",", ":")), flush=True)
-        return code
+        if result.interrupted:
+            code = 130
+            break
 
     if args.json:
-        results = []
-        code = 0
-        for url in urls:
-            result, rc = await _run_one(url, cfg, quiet=True)
-            results.append(result.to_dict())
-            code = max(code, rc)
-        import json
-
-        print(json.dumps(results[0] if len(results) == 1 else results, indent=2))
-        return code
-
-    code = 0
-    for url in urls:
-        _, rc = await _run_one(url, cfg, quiet=False)
-        if rc:
-            code = max(code, rc)
+        print(_as_json(results))
+    if not machine and not cfg.silent:
+        if HAS_RICH and len(results) > 1:
+            ui.render_overview(results, _console(), cfg)
+        for line in written:
+            print(line)
     return code
 
 

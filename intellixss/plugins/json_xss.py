@@ -137,5 +137,8 @@ async def scan_json_xss(
                     f"    [VULN] JSON XSS {field} @ {ep[:40]} browser={finding.browser_confirmed}",
                     "vuln",
                 )
-                return findings  # one solid hit enough per scan pass
+                # One payload per field is enough, but a JSON API has many
+                # fields and endpoints - move on instead of returning on the
+                # first hit, so multi-sink APIs are not undercounted.
+                break
     return findings

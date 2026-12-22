@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import time
 from typing import List
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
@@ -84,9 +85,25 @@ async def scan_redirect_xss(
             st2, body2, hdrs2, fin2 = await client.request("GET", attack)
             loc2 = (hdrs2 or {}).get("Location") or (hdrs2 or {}).get("location") or ""
             body2 = body2 or ""
-            in_loc = "javascript:" in loc2.lower()
-            in_body = "javascript:" in body2.lower() and payload.split(":")[0].lower() in body2.lower()
-            if not (in_loc or in_body or payload in body2):
+            loc_l, body_l = loc2.lower(), body2.lower()
+            marker_l = marker.lower()
+            # The old guard was ``"javascript:" in body and payload.split(":")[0]
+            # in body`` - but ``payload.split(":")[0]`` is the literal word
+            # "javascript", so it reduced to "the page contains javascript:"
+            # anywhere, including our own payload echoed as inert text. That is
+            # reflection, not a navigable sink. Require instead that *our* marked
+            # payload landed somewhere a browser actually navigates:
+            #   * the redirect target (Location header), or
+            #   * a navigable URL attribute (href/src/action/formaction).
+            in_loc = "javascript:" in loc_l and marker_l in loc_l
+            in_body = bool(
+                re.search(
+                    r"""(?:href|src|action|formaction)\s*=\s*["']?\s*javascript:"""
+                    r"""[^"'>]*""" + re.escape(marker_l),
+                    body_l,
+                )
+            )
+            if not (in_loc or in_body):
                 continue
 
             finding = XSSFinding(

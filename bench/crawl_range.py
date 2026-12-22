@@ -1,6 +1,6 @@
 """Multi-page site for the root-only discovery benchmark.
 
-The reflected XSS lives on /search?q= — a GET search box reachable only by
+The reflected XSS lives on /search?q= - a GET search box reachable only by
 following a link from the index, the shape a real site takes. A scanner given
 only the root has to *crawl* to reach it; one that scans a single URL, or whose
 crawler only looks for forms, never sees it.

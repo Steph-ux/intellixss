@@ -77,15 +77,15 @@ can hide.
 
 ### Method
 
-The application is started locally — Juice Shop 20.3.0, standalone release,
-`node build/app.js` — and the scanner is pointed at the page, never at an
+The application is started locally - Juice Shop 20.3.0, standalone release,
+`node build/app.js` - and the scanner is pointed at the page, never at an
 endpoint: `http://127.0.0.1:3000/`. Discovery reads the bundle, resolves the
 write targets, and the stored pass drives the forms the page renders. A session
 is opened with the public `admin@juice-sh.op` account the application ships
 with, because two of the sinks are behind a login.
 
 Nothing is tuned per surface. Each surface is a scan of the same page, graded
-only on the sink it is about — the endpoint *and* the field — so a finding on
+only on the sink it is about - the endpoint *and* the field - so a finding on
 one API, or on another field of the same API, cannot be credited to it.
 
 Three surfaces need state an anonymous page does not have. For those the harness
@@ -114,7 +114,7 @@ node build/app.js                       # rebuilds it from seed data
 ### Scoring
 
 Juice Shop keeps its own list in `data/static/challenges.yml`. The bench counts
-the entries whose category is `XSS` — nine in 20.3.0 — and not the Score Board,
+the entries whose category is `XSS` - nine in 20.3.0 - and not the Score Board,
 which counts solving the room (buying a product, guessing a password, placing a
 forged review) and is not something an XSS scanner does.
 
@@ -126,13 +126,13 @@ executing payload on the sink that challenge is about.
 | Surface | What it is | Verdict |
 |---|---|---|
 | `home` | the SPA shell, no sink of its own | clean |
-| `search` | `localXssChallenge` — `#/search?q=` | reproduced, browser |
-| `track` | `reflectedXssChallenge` — `#/track-result?id=` → `GET /rest/track-order/*` | reproduced, browser |
-| `reviews` | `restfulXssChallenge` — `PUT /rest/products/*/reviews` | lead only (see below) |
-| `feedback` | `persistedXssFeedbackChallenge` — `POST /api/Feedbacks` | clean |
+| `search` | `localXssChallenge` - `#/search?q=` | reproduced, browser |
+| `track` | `reflectedXssChallenge` - `#/track-result?id=` → `GET /rest/track-order/*` | reproduced, browser |
+| `reviews` | `restfulXssChallenge` - `PUT /rest/products/*/reviews` | lead only (see below) |
+| `feedback` | `persistedXssFeedbackChallenge` - `POST /api/Feedbacks` | clean |
 | `complaints` | a stored XSS the challenge list does not cover | reproduced, browser |
-| `last-login-ip` | `httpHeaderXssChallenge` — header → storage → `localStorage` | lead only (see below) |
-| `profile` | `persistedXssUserChallenge` — stored username | reproduced, browser; challenge itself needs one exact literal |
+| `last-login-ip` | `httpHeaderXssChallenge` - header → storage → `localStorage` | lead only (see below) |
+| `profile` | `persistedXssUserChallenge` - stored username | reproduced, browser; challenge itself needs one exact literal |
 | `login` | `POST /rest/user/login` | clean |
 
 Four sinks were confirmed in the browser, three of which the documented
@@ -151,9 +151,9 @@ so the endpoint is recorded as a reflection sink and not as an XSS, and the
 `reviews` surface requires a session (`auth: True`) like the other write
 targets.
 
-The `last-login-ip` surface is the other. Its sink is real — the route decodes
+The `last-login-ip` surface is the other. Its sink is real - the route decodes
 the token out of `localStorage` and writes its `lastLoginIp` through
-`bypassSecurityTrustHtml` — and the built-in confirmation of it passed in an
+`bypassSecurityTrustHtml` - and the built-in confirmation of it passed in an
 earlier run. In this run the sink was reached as a reflection only. The
 reason is the per-host browser budget: the eight client-route probes spend the
 twelve navigations a host is allowed before the page stages that drive a
@@ -163,7 +163,7 @@ where the slots went. This is a scanner limitation, recorded here rather than
 hidden by raising the cap for the bench.
 
 `POST /api/Feedbacks` is reported clean because `sanitize-html` 1.4.2 with its
-default allow-list strips the tags the challenge needs — the precision
+default allow-list strips the tags the challenge needs - the precision
 counterpart to the confirmations, kept in the table above rather than dropped.
 
 `benchmark/juiceshop-report.md` is generated from `benchmark/juiceshop.json` by
@@ -198,8 +198,8 @@ Neither is a scanner defect; both are properties of what the application renders
 The product dialog in 20.3.0 binds `review.message` as a plain property, so the
 text reaches the DOM escaped and never parses as markup. The challenge is still
 solvable because the *request* is the attack: posting the review over the API
-skips the dialog. A scanner that drives what the page renders — its own write
-target, its own form — finds the endpoint and the reflection, and stops there.
+skips the dialog. A scanner that drives what the page renders - its own write
+target, its own form - finds the endpoint and the reflection, and stops there.
 Reaching it means posting a review the page does not post, which is a different
 tool.
 
@@ -213,8 +213,8 @@ One property of that page is worth recording, because it decides what a
 "confirmed" profile finding means. The rendered username lives in the `value`
 attribute of the input the form re-posts, and the Pug template puts a backslash
 in front of it. Reading the HTML back gives `\rc=x onerror=…` and suggests the
-tag never formed. Read the DOM instead — the browser's attribute parser has
-already resolved it — and the input holds the real markup. A `p` element that
+tag never formed. Read the DOM instead - the browser's attribute parser has
+already resolved it - and the input holds the real markup. A `p` element that
 renders the same string as *text* then shows why it does not fire there. The
 bench confirms on the browser's view of the page and replays the write on the
 wire, never on a regular expression over the response.

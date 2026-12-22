@@ -1,4 +1,4 @@
-"""Main scan orchestrator — adaptive, evidence-driven XSS engine.
+"""Main scan orchestrator - adaptive, evidence-driven XSS engine.
 
 Scan loop per parameter
 -----------------------
@@ -10,7 +10,7 @@ Scan loop per parameter
 6. **Verify**       structural evidence, then browser confirmation with the
                     unique marker embedded in every payload (causal proof).
 7. **Escalate**     if nothing fires: retry with double-encoded / entity
-                    layers, then a WAF-specific profile — only when the
+                    layers, then a WAF-specific profile - only when the
                     diagnosis says a filter is actually in the way.
 """
 
@@ -27,6 +27,7 @@ from typing import Dict, List, Optional, Tuple
 from urllib.parse import parse_qsl, quote, urlencode, urljoin, urlparse, urlunparse
 from colorama import Fore, Style, init as colorama_init
 
+from intellixss import __version__
 from intellixss.analysis.charprobe import (
     analyze_char_probe,
     analyze_char_probe_at,
@@ -132,17 +133,17 @@ _CHAR_ENTITY = {"'": "&apos;", '"': "&quot;"}
 
 # Values worth re-sending inside a URL when a field rejects them. This is the
 # shape a person types into a "Website" box: a character probe, a canary, a
-# hostname. A value that already carries markup is not a link mistake — the
-# field is rejecting the payload itself — so wrapping it only spends a request.
+# hostname. A value that already carries markup is not a link mistake - the
+# field is rejecting the payload itself - so wrapping it only spends a request.
 _INJECTABLE_PROBE = re.compile(r"^[\w.\-/]*$")
 
 # Wall clock for the whole stored pass on one target. The pass drives a browser
 # through store probes whose individual steps are bounded, but they run while
-# the reflected scan waits for the result lock — so a page that stalls one of
+# the reflected scan waits for the result lock - so a page that stalls one of
 # them stalls the scan. Past this the pass is abandoned and the scan continues.
 _STORED_PASS_SECONDS = 180.0
 
-# Subresource paths that never render a stored record — excluded from the pages
+# Subresource paths that never render a stored record - excluded from the pages
 # the stored pass re-reads for its marker, so the budget is spent on documents.
 _SKIP_RENDER_EXT = re.compile(
     r"\.(?:png|jpe?g|gif|webp|svg|ico|css|js|mjs|woff2?|ttf|eot|map|json|xml|"
@@ -157,8 +158,8 @@ _SKIP_RENDER_EXT = re.compile(
 _CONFIRM_DEADLINE = 45.0
 
 # Navigations kept in hand for evidence-backed confirmations when a scan also
-# probes client-side routes. A route probe is speculative — the bundle proves
-# the router reads the key, not that the value reaches markup — while a stored
+# probes client-side routes. A route probe is speculative - the bundle proves
+# the router reads the key, not that the value reaches markup - while a stored
 # sink was written and read back before the browser is asked to run it. When
 # the per-host budget runs out, evidence-backed confirmations are the ones that
 # must still happen, so a speculative probe stops before touching the reserve.
@@ -271,6 +272,12 @@ class Scanner:
         # the count is what bounds the guesses on a small budget.
         self._route_attempts: Dict[Tuple[str, str], int] = {}
         self._mute = False
+        # Presentation, when a terminal is attached (``ui.ScanView``). Without
+        # one the scanner writes its own plain log lines.
+        self.view = None
+        # The scan in progress, so a caller that is interrupted keeps what was
+        # already found.
+        self.result: Optional[ScanResult] = None
         # CSP read per page during a scan, so the confirmer can skip a browser
         # navigation that a strict, enforced policy makes impossible instead of
         # waiting out the timeout. Reset per scan. ``self._client`` is the live
@@ -287,12 +294,12 @@ class Scanner:
     # ------------------------------------------------------------------
 
     async def scan(self, target_url: str) -> ScanResult:
-        result = ScanResult(target_url=target_url)
+        result = self.result = ScanResult(target_url=target_url)
         result.stats.started_at = time.monotonic()
         self._csp_by_page = {}
         self._client = None
         self._csp_gated_ids = set()
-        self._log(f"IntelliXSS v3.3 — scanning {target_url}", "title")
+        self._log(f"IntelliXSS v{__version__} - scanning {target_url}", "title")
         self._log(
             f"workers={self.config.workers}  rate={self.config.rate_limit}/s  "
             f"browser={'on' if self.config.use_browser else 'off'}  "
@@ -304,7 +311,7 @@ class Scanner:
         auth_headers, auth_cookies = await self._auth_setup(target_url, result)
 
         if self.config.use_browser:
-            await self.browser.start()
+            result.browser_available = await self.browser.start()
             # An SPA scopes its session to the store, not to a cookie: the token
             # arrives as a bearer header and the page only sees it once it is in
             # ``localStorage``. Handing it to the browser here means every later
@@ -329,6 +336,8 @@ class Scanner:
                 self.config, extra_headers=auth_headers, cookies=auth_cookies
             ) as client:
                 self._client = client
+                if self.view:
+                    self.view.requests = lambda: client.requests
                 status, body, headers, final_url = await client.request("GET", target_url)
                 if status < 400 and _is_login_redirect(target_url, final_url):
                     # No credential was configured, but the site answered with
@@ -341,7 +350,7 @@ class Scanner:
                             "GET", target_url
                         )
                 if status == 0:
-                    result.errors.append("Failed to reach target (network error)")
+                    result.errors.append(client.last_error or "The target did not answer.")
                     result.diagnoses.append(
                         BlockDiagnosis(
                             reason=BlockReason.NETWORK_ERROR,
@@ -349,7 +358,7 @@ class Scanner:
                             detail="Initial request failed",
                         )
                     )
-                    self._log(f"network error reaching {target_url}", "error")
+                    self._log(f"network error reaching {target_url}", "debug" if self.view else "error")
                     return result
 
                 waf_filters, waf_name, signals = detect_waf(headers, body, status)
@@ -360,7 +369,7 @@ class Scanner:
                     self._csp_by_page.setdefault(_csp_page_key(final_url), csp)
                 if waf_name:
                     self._log(
-                        f"WAF fingerprint: {waf_name}  signals={signals}", "warn"
+                        f"Web application firewall detected: {waf_name}", "warn"
                     )
                     result.diagnoses.append(
                         BlockDiagnosis(
@@ -372,22 +381,31 @@ class Scanner:
                     )
                 if csp and csp.enforced_strict:
                     self._log(
-                        "CSP is strict — inline script and event handlers will not execute",
+                        "Strict CSP: the browser will block inline scripts and event handlers",
                         "warn",
                     )
                 elif csp and csp.strict and csp.report_only:
                     self._log(
-                        "CSP is strict but Report-Only — it reports violations, "
-                        "blocks nothing; findings are not CSP-mitigated",
+                        "The CSP is Report-Only: it logs violations but blocks nothing",
                         "warn",
                     )
 
+                self._phase("Discovering inputs")
                 crawled_pages: set = set()
+                out_of_scope: set = set()
                 targets = await discover_targets(
-                    client, target_url, self.config, pages_out=crawled_pages
+                    client,
+                    target_url,
+                    self.config,
+                    pages_out=crawled_pages,
+                    out_of_scope=out_of_scope,
                 )
+                result.skipped_scope = sorted(out_of_scope)
                 self._log(f"{len(targets)} injectable target(s) discovered", "info")
 
+                if targets:
+                    inputs = sum(len(t.params) for t in targets)
+                    self._phase(f"Testing {inputs} input{'' if inputs == 1 else 's'}", inputs)
                 sem = asyncio.Semaphore(max(1, self.config.workers))
                 lock = asyncio.Lock()
 
@@ -396,6 +414,8 @@ class Scanner:
                         async with lock:
                             result.targets_tested += 1
                         await self._scan_target(client, t, result, waf_filters, lock)
+                        if self.view:
+                            self.view.advance()
 
                 await asyncio.gather(*[_one(t) for t in targets])
 
@@ -403,13 +423,13 @@ class Scanner:
                 # sink it finds has already been written and read back on the
                 # wire, and the browser is only asked to execute what is
                 # known to be there. The page stages that follow are guesses
-                # about sources a URL cannot drive — a route the bundle
-                # suggests, a value read from ``localStorage`` — and on a small
+                # about sources a URL cannot drive - a route the bundle
+                # suggests, a value read from ``localStorage`` - and on a small
                 # per-host budget a handful of them is enough to leave the
                 # proven sink with nothing. Evidence goes first; the guesses
                 # take what is left, inside the reserve.
                 # Stored XSS often surfaces on a *different* page from the one
-                # that takes the write — a comment posted to /comment appears on
+                # that takes the write - a comment posted to /comment appears on
                 # /posts, the article, a moderation view. Collect the same-origin
                 # pages this document links to (and the discovered GET targets)
                 # so the stored pass can look for its marker there, not only on
@@ -422,6 +442,7 @@ class Scanner:
                 for pg in sorted(crawled_pages):
                     if pg not in render_pages:
                         render_pages.append(pg)
+                self._phase("Looking for stored XSS")
                 await self._stored_pass(
                     client, target_url, targets, result, lock, render_pages
                 )
@@ -439,9 +460,10 @@ class Scanner:
                 # the page is analysed directly for them. The document itself is
                 # the unit: a sink reading ``localStorage`` or ``window.name``
                 # belongs to the page, not to any injectable endpoint the
-                # discovery found in its bundles — analysing a target list is
+                # discovery found in its bundles - analysing a target list is
                 # how this step used to miss every sink it existed for.
                 if self.config.use_browser and self.browser.available:
+                    self._phase("Checking the page's own scripts")
                     page_target = ScanTarget(
                         url=target_url,
                         method="GET",
@@ -451,6 +473,7 @@ class Scanner:
                     await self._scan_source_dom(client, page_target, result, lock)
 
                 if self.config.deep:
+                    self._phase("Checking headers, redirects, APIs and uploads")
                     await self._deep_pass(client, target_url, body, result, lock)
 
                 before = len(result.findings)
@@ -481,7 +504,7 @@ class Scanner:
                         result.cleanup = rows
                         summary = cleanup_summary(rows)
                         self._log(
-                            f"cleanup — created={summary['records']} "
+                            f"cleanup - created={summary['records']} "
                             f"removed={summary['removed']} "
                             f"not cleanable={summary['uncleanable']}",
                             "info",
@@ -493,6 +516,11 @@ class Scanner:
         finally:
             await self.browser.stop()
             result.stats.finished_at = time.monotonic()
+            # Counted where requests are sent. Per-stage tallies missed every
+            # payload, crawl and stored request, and under-reported by half.
+            if self._client is not None:
+                result.stats.requests = self._client.requests
+                result.stats.rate_limited = self._client.rate_limited
 
         confirmed = sum(1 for f in result.findings if f.browser_confirmed)
         if getattr(self.browser, "_spent", None):
@@ -503,7 +531,7 @@ class Scanner:
                 parts = ", ".join(f"{k}={v}" for k, v in sorted(spent.items()))
                 self._log(f"browser budget {host}: {parts}", "info")
         self._log(
-            f"done — findings={len(result.findings)} "
+            f"done - findings={len(result.findings)} "
             f"confirmed={confirmed}/{len(result.findings)} "
             f"targets={result.targets_tested} "
             f"requests={result.stats.requests} "
@@ -513,7 +541,7 @@ class Scanner:
         return result
 
     # Headers an application commonly stores and later renders in a back-office
-    # view — the classic blind-XSS delivery surface. Injected only with
+    # view - the classic blind-XSS delivery surface. Injected only with
     # ``--blind-header``; a value here reaches a human's browser, never the
     # scanner's.
     _BLIND_HEADERS = (
@@ -539,7 +567,7 @@ class Scanner:
 
         One correlation marker per injection point, so an OOB hit names the
         exact parameter (or header) that carried it. A delivery is recorded only
-        when the request actually reached the server — a refused write returns
+        when the request actually reached the server - a refused write returns
         the network-error shape, which is not a delivery. Nothing here is a
         finding: the scanner cannot observe the beacon fire, so it reports what
         it did (sent this, watch your listener), never a confirmation.
@@ -604,7 +632,7 @@ class Scanner:
         if count:
             self._log(
                 f"blind: delivered beacons to {count} point(s) at {base} "
-                f"— watch your collaborator for the ixm… marker",
+                f"- watch your collaborator for the ixm… marker",
                 "info",
             )
         else:
@@ -636,7 +664,7 @@ class Scanner:
     async def _reclassify_csp_blocked(self, client: HttpClient, result: ScanResult) -> None:
         """Move unconfirmed inline-vector findings a strict CSP blocks to leads.
 
-        Every reflected XSS finding relies on inline execution — a tag's script,
+        Every reflected XSS finding relies on inline execution - a tag's script,
         an event handler, a ``javascript:`` URL, ``eval()``. A page served with
         an *enforced* strict CSP (``script-src``/``default-src`` without
         ``'unsafe-inline'``/``'unsafe-eval'``/``data:``/``*``) blocks all of
@@ -648,7 +676,7 @@ class Scanner:
         the confirmer couldn't run, or one whose browser confirmation the CSP
         pre-gate skipped. A ``-Report-Only`` policy blocks nothing and never
         triggers this; a browser-confirmed finding is never touched (if it ran
-        under the CSP, the policy was bypassed — a real finding); the CSP is read
+        under the CSP, the policy was bypassed - a real finding); the CSP is read
         from each finding's own page, so one on a page without CSP is left alone.
         """
         candidates = [
@@ -671,7 +699,7 @@ class Scanner:
                         detail=(
                             f"{f.parameter}: reflected in {f.context.value}, but the "
                             f"page's enforced Content-Security-Policy "
-                            f"(script-src {src}) blocks inline execution — not "
+                            f"(script-src {src}) blocks inline execution - not "
                             f"exploitable as it stands"
                         ),
                         signals=["csp-strict"],
@@ -685,7 +713,7 @@ class Scanner:
                 )
                 self._log(
                     f"csp: reclassified {f.parameter} on {page[:60]} "
-                    f"— enforced strict CSP blocks inline execution",
+                    f"- enforced strict CSP blocks inline execution",
                     "info",
                 )
         if blocked_ids:
@@ -719,7 +747,7 @@ class Scanner:
         Two cases reach here. With credentials configured, the login simply
         happens now instead of at the guessed ``login_url``. Without them, the
         form is read for the account it advertises and the session is reused if
-        the site accepts it — nothing is sent that the page did not already
+        the site accepts it - nothing is sent that the page did not already
         name.
 
         Returns True only when the page *after* login is no longer the login
@@ -775,7 +803,7 @@ class Scanner:
         """Same-origin pages where a stored record might surface.
 
         The seed's own links plus the discovered GET pages, same-origin, minus
-        subresources — bounded, because each becomes one extra read per write.
+        subresources - bounded, because each becomes one extra read per write.
         A stored payload posted to one endpoint commonly renders on another of
         these, and feeding them to the stored pass is what lets it correlate the
         two without being told the render URL.
@@ -876,7 +904,7 @@ class Scanner:
                     self._add(result, f)
         except asyncio.TimeoutError:
             self._log(
-                f"stored pass exceeded {_STORED_PASS_SECONDS:.0f}s — moving on", "warn"
+                f"stored pass exceeded {_STORED_PASS_SECONDS:.0f}s - moving on", "warn"
             )
         except Exception as e:  # never let a plugin kill the scan
             self._log(f"stored plugin error: {e}", "warn")
@@ -949,15 +977,20 @@ class Scanner:
             await self._scan_client_stored_target(target, result, lock)
             return
 
-        for param in target.params:
+        for i, param in enumerate(target.params):
+            # The caller counts the last one, once the whole target is done.
+            if i and self.view:
+                self.view.advance()
             if param in ("#fragment", "fragment", "#"):
+                async with lock:
+                    result.inputs_tested += 1
                 await self._scan_fragment(client, target, result, lock)
                 continue
 
             # Any submitted field can be stored and rendered elsewhere, not just
             # the ones whose name suggests a message body: a "website" field
-            # comes back inside ``<a href="…">``. The stored pass is cheap — one
-            # canary, one re-render — and it skips itself when nothing persists,
+            # comes back inside ``<a href="…">``. The stored pass is cheap - one
+            # canary, one re-render - and it skips itself when nothing persists,
             # so the whole form is offered to it and the reflected pass keeps
             # running as the fallback.
             if method == "POST":
@@ -972,7 +1005,7 @@ class Scanner:
                     # A *confirmed* stored record is answered. A form-derived
                     # target that persists nothing is still a field, and the
                     # page that renders it may reflect the parameter in its own
-                    # query — `/my-account?email=` is exactly that page. So the
+                    # query - `/my-account?email=` is exactly that page. So the
                     # reflected pass runs next unless a finding came back.
                     if any(
                         f.parameter == param
@@ -981,6 +1014,16 @@ class Scanner:
                     ):
                         continue
 
+            if method in UNSAFE_METHODS and not writes_allowed(self.config):
+                # The client would refuse the request, and a refusal looks like
+                # a network failure. It was not tested, and is reported as such.
+                page = target.url.split("?")[0]
+                async with lock:
+                    if page not in result.skipped_writes:
+                        result.skipped_writes.append(page)
+                continue
+            async with lock:
+                result.inputs_tested += 1
             await self._scan_param(client, target, param, result, baseline_waf, lock)
 
     async def _js_url_finding(
@@ -1006,7 +1049,6 @@ class Scanner:
         # is nothing to render and the caller falls through to its diagnosis.
         probe_value = "1"
         _st, body, _hdrs, _fin = await self._inject(client, target, param, probe_value)
-        result.stats.requests += 1
         if not body or probe_value not in body:
             return False
         # Locate the pseudo-URL that carries our value. A ``javascript:``
@@ -1108,7 +1150,7 @@ class Scanner:
         """Report DOM XSS when *param* reaches a sink through page script.
 
         Only fires for a flow whose source is a URL parameter that this
-        parameter actually is — a page reading ``location.search`` for
+        parameter actually is - a page reading ``location.search`` for
         ``?search=`` proves nothing about ``?q=``. The finding is confirmed in
         the browser by loading the page with the payload in the parameter,
         which is exactly how an attacker would deliver it.
@@ -1172,7 +1214,7 @@ class Scanner:
         A hash route never reaches the server: ``/#/search?q=…`` sends only
         ``/``, so there is no echo to classify and no reflection to confirm.
         The bundle proved the router reads this key; the browser is then the
-        only honest oracle — it loads the route with the payload in the
+        only honest oracle - it loads the route with the payload in the
         fragment and reports whether the payload ran. No static claim is made
         when no browser is available, because nothing else can make one.
         """
@@ -1181,7 +1223,7 @@ class Scanner:
             return
         # A client route is a guess about where the sink is: the bundle proves
         # the router reads the key, not that the value reaches markup, and most
-        # guesses never fire. A stored sink is the opposite — the payload was
+        # guesses never fire. A stored sink is the opposite - the payload was
         # written and read back, and the browser is only being asked to execute
         # what is already known to be there. A route probe is therefore always
         # speculative: it asks before it builds anything, and it stops at the
@@ -1224,15 +1266,13 @@ class Scanner:
         marker = make_marker(hashlib.md5(seed.encode()).hexdigest()[:8])
         # One payload, not a ladder. A reflected parameter shows which context
         # the value lands in and the ladder is chosen from that echo; a client
-        # route shows nothing — the server never sees the fragment — so there is
+        # route shows nothing - the server never sees the fragment - so there is
         # no evidence to pick a family from. The generic markup payload is the
         # only choice that is not a guess, and a second guess would spend a
         # navigation that an evidence-backed stored confirmation needs: the
         # per-host budget is what decides whether those get confirmed at all.
         payload = route_probe_payload(marker)
         url = set_hash_query_param(target.url, param, payload)
-        async with lock:
-            result.stats.requests += 1
         try:
             br = await asyncio.wait_for(
                 self.browser.confirm(
@@ -1246,7 +1286,7 @@ class Scanner:
                 timeout=_CONFIRM_DEADLINE,
             )
         except asyncio.TimeoutError:
-            self._log("browser confirm stalled — moving on", "debug")
+            self._log("browser confirm stalled - moving on", "debug")
             return
         if not br.confirmed:
             self._log(f"dom    {param}: route read but no payload fired", "debug")
@@ -1304,8 +1344,6 @@ class Scanner:
         # route.
         canary = "ixhcanary9"
         st, body, _hdrs, final = await self._inject(client, target, param, canary)
-        async with lock:
-            result.stats.requests += 1
         if not st or not body or canary not in body:
             return False
         if not (self.config.use_browser and self.browser.available):
@@ -1332,7 +1370,6 @@ class Scanner:
                 client, target, param, payload
             )
             async with lock:
-                result.stats.requests += 1
                 result.stats.payloads_sent += 1
             if not st2 or payload not in (body2 or ""):
                 continue
@@ -1381,8 +1418,6 @@ class Scanner:
             self._source_dom_done.add(key)
 
         status, body, _hdrs, final = await client.request("GET", target.url)
-        async with lock:
-            result.stats.requests += 1
         if not status or not body:
             return
 
@@ -1431,7 +1466,7 @@ class Scanner:
                 return
             self._client_stored_done.add(key)
         if not self.browser.available:
-            self._log(f"stored-client skip {target.url[:60]} — browser off", "debug")
+            self._log(f"stored-client skip {target.url[:60]} - browser off", "debug")
             return
         findings = await scan_client_stored(self.browser, target.url, log=self._log)
         async with lock:
@@ -1454,8 +1489,8 @@ class Scanner:
             return False
         # A stored record is written *through* the handler and shown on the page
         # that carries the form. Which of the two is which cannot be assumed from
-        # the action alone — a handler can share its path with its page and still
-        # answer on a sub-path — so the page goes in the candidate list too. The
+        # the action alone - a handler can share its path with its page and still
+        # answer on a sub-path - so the page goes in the candidate list too. The
         # plugin fetches the form, recognises an in-place action from that markup,
         # and stops re-reading a record's own page.
         render = [target.source_url or target.url]
@@ -1527,10 +1562,9 @@ class Scanner:
     ) -> None:
         uid = _uid(f"{target.url}{param}{time.time()}")
 
-        # 1) Canary — is this parameter reflected at all?
+        # 1) Canary - is this parameter reflected at all?
         canary = f"ixc{uid}"
         st, body, hdrs, final_url = await self._inject(client, target, param, canary)
-        result.stats.requests += 1
         # Kept before the reflection gate: a parameter can be dead as markup
         # and alive as a DOM source, and which one applies is decided below.
         response_body = body
@@ -1566,7 +1600,7 @@ class Scanner:
                 async with lock:
                     result.diagnoses.append(diag)
                 self._log(
-                    f"block  {param}  status={st}  {diag.reason.value}", "warn"
+                    f"block  {param}  status={st}  {diag.reason.value}", "info"
                 )
             else:
                 self._log(f"no reflection  {param}", "debug")
@@ -1581,7 +1615,6 @@ class Scanner:
         result.stats.reflections += 1
         probe = build_probe_string(uid)
         st_p, body_p, hdrs_p, _ = await self._inject(client, target, param, probe)
-        result.stats.requests += 1
         char_probe = analyze_char_probe(param, uid, body_p or "")
 
         # 3) Context (HTML5 state machine over the reflection)
@@ -1609,6 +1642,7 @@ class Scanner:
             attr_name=hit.attr_name,
             csp=analyze_csp(hdrs_p or hdrs),
             notes=list(hit.notes),
+            reflections=len(hit.occurrences),
         )
 
         # 4) Filters
@@ -1636,8 +1670,8 @@ class Scanner:
 
         # 5) AngularJS template injection: the payload is compiled by ng-app,
         # not by the HTML parser, so the ordinary markup ladder never fires.
-        # The expression is driven through the browser like any other DOM flow —
-        # a compiler running the payload is observable as a dialog — and only
+        # The expression is driven through the browser like any other DOM flow -
+        # a compiler running the payload is observable as a dialog - and only
         # stays static when nothing executed.
         #
         # The *canary* body is used, not the probe body: the survival probe
@@ -1655,7 +1689,7 @@ class Scanner:
             if not ng.browser_confirmed and ng.payload_candidates:
                 # Every direct-escape family was refused. The one construction
                 # left is the pre-1.6 ``charAt`` overwrite, which runs its own
-                # JavaScript after the rewriter has already been fooled — and is
+                # JavaScript after the rewriter has already been fooled - and is
                 # the only family that still reaches ``window`` on an app that
                 # undefined ``$eval`` and quotes its input.
                 #
@@ -1702,7 +1736,7 @@ class Scanner:
             # A URL attribute is trivially "vulnerable" on paper: any
             # ``javascript:`` value in an ``href`` whose other characters pass
             # is reported by the reflection oracle. Whether it *runs* depends on
-            # the element, and a canonical link or a preload is never clicked —
+            # the element, and a canonical link or a preload is never clicked -
             # so the ladder's verdict is a lead here, not a result. The opposite
             # move reaches the same interpreter: leave the URL grammar and
             # declare a handler on the element that carries the attribute, which
@@ -1713,7 +1747,7 @@ class Scanner:
 
         if not found:
             # The markup ladder exhausted this parameter. The page may still
-            # carry it to a sink from its own script — an encoded reflection
+            # carry it to a sink from its own script - an encoded reflection
             # says nothing about a value that a script reads from the URL and
             # writes into ``document.write`` or ``innerHTML``. That is DOM XSS
             # and it is decided from the script, not from the echo.
@@ -1744,7 +1778,7 @@ class Scanner:
             self._log(
                 f"blocked  {param}  ctx={context.value}  "
                 f"filters={','.join(f.value for f in filters)}",
-                "warn",
+                "info",
             )
 
     async def _attempt_ladder(
@@ -1877,7 +1911,7 @@ class Scanner:
                     # ``javascript:`` in an href whose other characters pass is
                     # reported by the reflection oracle. Whether it *runs*
                     # depends on the element, and a canonical link or a preload
-                    # is never clicked — so the ladder's verdict is a lead here,
+                    # is never clicked - so the ladder's verdict is a lead here,
                     # not a result. The handler route reaches the same
                     # interpreter from an element that activates itself, and it
                     # is tried before the scheme candidates are spent on
@@ -1990,7 +2024,7 @@ class Scanner:
         The filter judges attribute *names*: ``onbegin`` is removed and
         ``href`` is removed, while ``attributeName`` and ``values`` pass
         untouched. ``<animate attributeName=href values=javascript:…>`` is
-        therefore a complete link once the animator runs — and the markup never
+        therefore a complete link once the animator runs - and the markup never
         contains a handler or an ``href`` for the filter to see.
         """
         candidates = _allowlist_attr_payloads(marker)
@@ -2030,13 +2064,12 @@ class Scanner:
         A tag that comes back unchanged is a tag the page will build. Two
         answers end the probe early: one that survives (use it) and one that
         proves markup is not merely escaped (a rejected request, or an escaped
-        echo) — in which case there is no allowlist to learn from and the
+        echo) - in which case there is no allowlist to learn from and the
         caller must not keep guessing.
         """
         for name in _TAG_CANDIDATES:
             probe = f"<{name} ixptag=1>x</{name}>"
             st, body, _h, _f = await self._inject(client, target, param, probe)
-            result.stats.requests += 1
             if st == 0 or not body:
                 continue
             if probe in body:
@@ -2076,7 +2109,6 @@ class Scanner:
                     st, body, _h, _f = await self._inject(
                         client, target, param, probe
                     )
-                    result.stats.requests += 1
                     if st == 0 or not body:
                         continue
                     if probe in body:
@@ -2089,7 +2121,6 @@ class Scanner:
                 continue
             probe = f"<{tag} ixp{marker} {event}=alert(1)>"
             st, body, _h, _f = await self._inject(client, target, param, probe)
-            result.stats.requests += 1
             if st == 0 or not body:
                 continue
             if probe in body:
@@ -2157,7 +2188,7 @@ class Scanner:
             # A whole-record validator rejects on a *required* sibling field,
             # and no shape of this value will change that. Retrying there is a
             # second request, and on a slow handler it is the whole budget of
-            # the parameter — the ladder then never gets to run. Diagnostic
+            # the parameter - the ladder then never gets to run. Diagnostic
             # values stay unwrapped: on a POST only a wrapped (scheme-shaped)
             # value should be retried, and only when the handler answers 2xx
             # to a well-formed record.
@@ -2166,7 +2197,7 @@ class Scanner:
         ):
             return st, body, headers, final
         # A field with its own validator (a "Website" input, an avatar URL) does
-        # not reject the characters — it rejects the *shape*. The sink is still
+        # not reject the characters - it rejects the *shape*. The sink is still
         # behind it, so the value is re-sent inside a URL: the payload survives
         # verbatim and the field accepts that it is a link.
         wrapped = _URL_SHAPE.format(value=value)
@@ -2219,8 +2250,6 @@ class Scanner:
         for ch in needed:
             payload = single_char_probe(uid, ch)
             _st, body, _hdrs, _fin = await self._inject(client, target, param, payload)
-            if result is not None:
-                result.stats.requests += 1
             anchor = _nth_occurrence(body or "", f"S{uid}A", rank)
             verdict = measure_single_char(param, uid, ch, body or "", anchor)
             verdicts[ch] = verdict
@@ -2250,7 +2279,6 @@ class Scanner:
         finding = None
         for url in pages:
             st, body, _, final_url = await client.inject(url, "#fragment", "1", method="GET")
-            result.stats.requests += 1
             if not (st and body):
                 continue
             analysed_url = final_url or url
@@ -2266,7 +2294,7 @@ class Scanner:
                     BlockDiagnosis(
                         reason=BlockReason.NO_REFLECTION,
                         status=st or 0,
-                        detail=f"fragment on {target.url} — no hash-to-sink pattern",
+                        detail=f"fragment on {target.url} - no hash-to-sink pattern",
                     )
                 )
             return
@@ -2296,8 +2324,8 @@ class Scanner:
             return
 
         # CSP pre-gate. When the finding's own page carries an *enforced* strict
-        # CSP, no inline payload the scanner injects — a handler, an inline
-        # <script>, a javascript: URL, eval() — can execute there, so a browser
+        # CSP, no inline payload the scanner injects - a handler, an inline
+        # <script>, a javascript: URL, eval() - can execute there, so a browser
         # navigation can only time out its way to the same "no execution"
         # verdict. On a real site that is several 12s timeouts per finding spent
         # to learn nothing. Skip it, record the enforcing directive, and let the
@@ -2309,10 +2337,10 @@ class Scanner:
             src = getattr(csp, "effective_script_src", "") or "'none'"
             finding.evidence = (
                 f"{finding.evidence} | csp-strict: enforced script-src {src} "
-                f"blocks inline execution — browser confirmation skipped"
+                f"blocks inline execution - browser confirmation skipped"
             )
             self._log(
-                f"csp-strict — skipping browser confirmation for "
+                f"csp-strict - skipping browser confirmation for "
                 f"{finding.parameter or '(fragment)'} (enforced script-src: {src[:60]})",
                 "info",
             )
@@ -2333,7 +2361,7 @@ class Scanner:
             candidates.insert(0, finding.payload)
         # The ladder can produce several payloads for the same sink. Each one
         # costs a page load, and a page with a hanging sub-resource makes that
-        # load wait out the whole browser timeout — four of them are minutes of
+        # load wait out the whole browser timeout - four of them are minutes of
         # the scan's budget spent on a sink that was already answered. The
         # first candidates are the ones the echo evidence ranked highest, so a
         # short list is the better trade.
@@ -2393,7 +2421,7 @@ class Scanner:
                     timeout=_CONFIRM_DEADLINE,
                 )
             except asyncio.TimeoutError:
-                self._log("browser confirm stalled — moving on", "debug")
+                self._log("browser confirm stalled - moving on", "debug")
                 break
             if br.confirmed:
                 # Adopt the payload that actually fired, not the optimistic one.
@@ -2427,7 +2455,14 @@ class Scanner:
         result.findings.append(finding)
         return True
 
+    def _phase(self, name: str, total: Optional[int] = None) -> None:
+        if self.view:
+            self.view.phase(name, total)
+
     def _report_finding(self, finding: XSSFinding, ctx: ContextAnalysis) -> None:
+        if self.view and not self._mute:
+            self.view.finding(finding)
+            return
         cvss = finding.cvss
         self._log(
             f"VULN  {finding.verified_label}  {finding.severity.value.upper()} "
@@ -2442,6 +2477,9 @@ class Scanner:
         # ``silent`` is "findings only", so vuln lines survive it. A stream that
         # must stay machine-readable sets ``mute`` instead, which drops all of it.
         if getattr(self, "_mute", False):
+            return
+        if getattr(self, "view", None):
+            self.view.log(msg, level)
             return
         if self.config.silent and level not in ("vuln", "vuln_detail"):
             return
@@ -2514,7 +2552,7 @@ def _attribute_shortcut_payloads(marker: str, quote: str) -> List[str]:
 
 
 # The app escapes the quote by prefixing a backslash: a value that already ends
-# in exactly one backslash yields ``\\'`` — an even run, so the quote that
+# in exactly one backslash yields ``\\'`` - an even run, so the quote that
 # follows closes the literal. Two backslashes become an odd run and stay inert.
 _ESCAPE_BREAKOUT = re.compile(r"(?<!\\)\\['\"]")
 
@@ -2527,7 +2565,7 @@ def _needs_blocked_chars(payload: str, blocked: set, script_escape_blocked: set)
     payload's own quote is what ends the literal, and the browser then reads the
     encoded ones as data. Only the characters the payload needs as *syntax*
     count, so a form that is a genuine breakout is exempt from the delimiter it
-    breaks — the same rule ``_char_filter`` applies.
+    breaks - the same rule ``_char_filter`` applies.
     """
     problem = script_escape_blocked if "</script" in payload.lower() else blocked
     if not problem:
@@ -2551,6 +2589,37 @@ def _needs_blocked_chars(payload: str, blocked: set, script_escape_blocked: set)
         # encoder; the payload never needed to carry it verbatim.
         return False
     return True
+
+
+# Contexts where the HTML parser reads the value as text: only markup changes
+# that, so a payload has to be able to open or close a tag.
+_TEXT_CONTEXTS = frozenset(
+    {
+        InjectionContext.HTML_TEXT,
+        InjectionContext.HTML_COMMENT,
+        InjectionContext.TEXTAREA,
+        InjectionContext.TITLE,
+        InjectionContext.RAWTEXT_XMP,
+        InjectionContext.RAWTEXT_IFRAME,
+        InjectionContext.RAWTEXT_NOEMBED,
+        InjectionContext.RAWTEXT_NOFRAMES,
+        InjectionContext.NOSCRIPT,
+    }
+)
+
+
+def _inert_as_text(payload: str, ctx: ContextAnalysis) -> bool:
+    """True when *payload* can only ever be displayed, never executed.
+
+    ``1;alert(1)`` echoed between two tags is a sentence: no filter behaviour
+    turns it into code. Anything that could still become a ``<`` after a decode
+    (entity, percent, backslash escape, non-ASCII lookalike) or that a template
+    engine could evaluate (``{``) is kept, and so is everything when the value
+    is echoed more than once, because the other echo may sit in a script.
+    """
+    if ctx.context not in _TEXT_CONTEXTS or ctx.reflections != 1:
+        return False
+    return payload.isascii() and not any(c in payload for c in "<&%\\{")
 
 
 def _viable_candidates(
@@ -2627,11 +2696,12 @@ def _viable_candidates(
         p
         for p in payloads
         if not _needs_blocked_chars(p, blocked, script_escape_blocked)
+        and not _inert_as_text(p, ctx)
     ]
     survivor_sorted = sorted(viable, key=rank)  # stable within a rank
     # Every rank class exists because the parameter may be handled in a way the
     # previous one cannot survive. Spending all the slots inside the first class
-    # therefore means a class that is *the* answer here is never tried — a page
+    # therefore means a class that is *the* answer here is never tried - a page
     # that escapes the quote has no use for the plain-quote breakouts, and the
     # next slot is gone. The head of the list is a spread over the distinct
     # techniques, in rank order; the remainder fills the budget as before.
@@ -2719,7 +2789,7 @@ def _js_url_payload(marker: str, js_quote: str, prefix: str = "") -> str:
     * the breakout survives the server-side filter, which anchors on ``&'``
       (a bare quote is rejected) and forbids a literal space (``/**/`` is used);
     * the exception path carries our marker into ``onerror``, which is called
-      with the thrown value as its first argument — hence ``throw`` with a
+      with the thrown value as its first argument - hence ``throw`` with a
       keyword argument, not a plain call;
     * the string and object are re-opened at the end so the page's own
       ``}).finally(…)`` stays syntactically valid and the link still renders.
@@ -2748,9 +2818,9 @@ def _swap_query_param(
 ) -> str:
     """Return *url* with query parameter *param* set to *value*, encoded.
 
-    A value that is already percent-encoded — a DOM payload has to carry
+    A value that is already percent-encoded - a DOM payload has to carry
     ``%09`` for a tab and ``%22`` for a quote, because the page rebuilds it
-    from ``location.search`` — must reach the wire with those bytes intact.
+    from ``location.search`` - must reach the wire with those bytes intact.
     Re-quoting would turn ``%09`` into ``%2509`` and the payload would arrive
     as literal text.
 
@@ -2871,7 +2941,7 @@ def _merge_char_probe(
         elif verdict == "escaped":
             # Every other character is simply inert behind the backslash: there
             # is no entity that turns ``\(`` into ``(``. Counting it as a
-            # workaround is a trap — the payload builder would then be handed a
+            # workaround is a trap - the payload builder would then be handed a
             # character it cannot actually emit, and spend its whole request
             # budget on candidates that could never run.
             blocked.add(ch)
@@ -3132,7 +3202,7 @@ def _finding_key(f: XSSFinding) -> str:
 
     # Normalise the endpoint: an empty path and "/" are the same resource
     # (``host?s=`` vs ``host/?s=``), so they must key alike or one flaw is
-    # reported twice. The host is part of the endpoint's identity — leaving it
+    # reported twice. The host is part of the endpoint's identity - leaving it
     # out collapses same-path findings across different hosts/subdomains during
     # a crawl, dropping real results.
     parsed = urlparse(f.url) if f.url else None

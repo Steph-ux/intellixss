@@ -2,7 +2,7 @@
 
 Every browser confirmation navigates to the injected URL. On a lab whose sink
 sits on an authenticated page the page is fetched anonymously first, and the
-confirmation then lands on a login page instead of the sink — the lab is
+confirmation then lands on a login page instead of the sink - the lab is
 reported clean even though the payload travels exactly where it should.
 
 The HTTP client already holds the configured cookie (it is applied to the

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import random
+import socket
 import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
@@ -14,16 +15,51 @@ import aiohttp
 from intellixss.config import Config
 from intellixss import encode as encode_mod
 
-# Statuses worth retrying (transient) — NOT 5xx produced by our payload.
+# Statuses worth retrying (transient) - NOT 5xx produced by our payload.
 _TRANSIENT = {429, 502, 503, 504}
 # Statuses that signal "slow down"
 _BACKOFF = {429, 503}
+# How much timer lateness (seconds) the pacer may win back on the next request.
+_MAX_PACING_CREDIT = 0.02
 
 # Methods that change state on the target. A read-only scan sends none of them.
 # PUT and PATCH are included because the API sinks the scanner probes are
 # written with them, and DELETE because a cleanup phase must not be the only
 # code that knows the list.
 _UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
+
+def transport_kwargs(config: Config) -> Dict[str, Any]:
+    """aiohttp request options that depend on how the user reaches the target."""
+    kwargs: Dict[str, Any] = {}
+    if config.proxy:
+        kwargs["proxy"] = config.proxy
+    if not config.verify_tls:
+        kwargs["ssl"] = False
+    return kwargs
+
+
+def describe_error(exc: BaseException, timeout: float) -> str:
+    """Why a request got no answer, in words, with the flag that would help."""
+    if isinstance(exc, asyncio.TimeoutError):
+        return f"No answer within {timeout:g} s. The site may be slow: try --timeout 30."
+    if isinstance(exc, aiohttp.ClientProxyConnectionError):
+        return "The proxy does not answer. Check --proxy and that it is running."
+    if isinstance(exc, aiohttp.ClientHttpProxyError):
+        return f"The proxy refused to open the connection (HTTP {exc.status})."
+    if isinstance(exc, aiohttp.ClientConnectorCertificateError):
+        return "The TLS certificate is not trusted. For a test site, add --insecure."
+    if isinstance(exc, aiohttp.ClientSSLError):
+        return "The TLS handshake failed. If the site is plain HTTP, use http:// in the URL."
+    if isinstance(exc, aiohttp.ClientConnectorError):
+        if isinstance(exc.os_error, socket.gaierror):
+            return f"The host name {exc.host} was not found. Check the spelling of the URL."
+        if isinstance(exc.os_error, ConnectionRefusedError):
+            return f"{exc.host}:{exc.port} refused the connection. Is the server running?"
+        return f"Could not connect to {exc.host}:{exc.port} ({exc.os_error.strerror or 'no route'})."
+    if isinstance(exc, aiohttp.InvalidURL):
+        return "The URL is not valid."
+    return f"The connection failed ({type(exc).__name__})."
 
 
 def writes_allowed(config: Config) -> bool:
@@ -81,7 +117,8 @@ class HttpClient:
         self.config = config
         self._session = session
         self._owns_session = session is None
-        self._last_request = 0.0
+        # Earliest time the next request may leave (monotonic clock).
+        self._next_slot = 0.0
         self._lock = asyncio.Lock()
         self.extra_headers = dict(extra_headers or {})
         self.cookies = dict(cookies or {})
@@ -95,6 +132,8 @@ class HttpClient:
         self.requests = 0
         self.rate_limited = 0
         self.retries = 0
+        # Why the most recent failed request got no answer, for the user.
+        self.last_error = ""
         # Writes the read-only gate refused. A scan that reports zero findings
         # can be distinguished from a scan that was silently prevented from
         # probing the write paths at all.
@@ -188,8 +227,8 @@ class HttpClient:
         for writes. The gate sits here, in the one place every request passes
         through, because a plugin that forgot to check a flag is exactly how the
         scanner came to post records on scans nobody asked to be destructive.
-        The refusal is reported as (0, "", {}, url) — the same shape as a
-        network error — so a caller that does not check cannot mistake it for a
+        The refusal is reported as (0, "", {}, url) - the same shape as a
+        network error - so a caller that does not check cannot mistake it for a
         successful write and report a stored finding from it.
         """
         assert self._session is not None
@@ -197,6 +236,7 @@ class HttpClient:
             self.writes_refused += 1
             return (0, "", {}, url)
         attempts = max(0, int(self.config.retries)) + 1
+        transport = transport_kwargs(self.config)
         last = (0, "", {}, url)
         for attempt in range(attempts):
             await self._throttle()
@@ -212,6 +252,7 @@ class HttpClient:
                     "url": url,
                     "headers": req_headers or None,
                     "allow_redirects": allow_redirects,
+                    **transport,
                 }
                 if method.upper() == "GET" and params is not None:
                     kwargs["params"] = params
@@ -235,11 +276,11 @@ class HttpClient:
                         await asyncio.sleep(0.4 * (2**attempt) + random.uniform(0, 0.2))
                         continue
                     return last
-            except asyncio.TimeoutError:
-                last = (0, "", {}, url)
-            except aiohttp.ClientError:
+            except (asyncio.TimeoutError, aiohttp.ClientError) as exc:
+                self.last_error = describe_error(exc, self.config.timeout)
                 last = (0, "", {}, url)
             except Exception as exc:  # defensive: never crash a scan
+                self.last_error = describe_error(exc, self.config.timeout)
                 return 0, "", {}, f"{url}#error={exc}"
             if attempt + 1 < attempts:
                 self.retries += 1
@@ -329,19 +370,26 @@ class HttpClient:
             self._rate = min(self._rate_cap, self._rate + 0.1)
 
     async def _throttle(self) -> None:
-        if self.config.adaptive_throttle:
-            now = time.monotonic()
-            if now < self._backoff_until:
-                await asyncio.sleep(self._backoff_until - now)
-        if self._rate <= 0:
-            return
+        """Wait for this request's turn. Only the departure is serialized.
+
+        Requests overlap in flight; the lock spaces out when they leave. The
+        backoff is re-read after every sleep, so requests already queued when a
+        429 lands wait it out too instead of being sent into it.
+        """
         async with self._lock:
-            min_interval = 1.0 / self._rate
-            now = time.monotonic()
-            wait = self._last_request + min_interval - now
-            if wait > 0:
-                await asyncio.sleep(wait)
-            self._last_request = time.monotonic()
+            while True:
+                ready = self._next_slot
+                if self.config.adaptive_throttle:
+                    ready = max(ready, self._backoff_until)
+                now = time.monotonic()
+                if now >= ready:
+                    break
+                await asyncio.sleep(ready - now)
+            # Schedule from the slot, not from the wake-up: a timer always fires
+            # a little late, and adding that to every interval keeps the scan
+            # below the rate it was given. The credit is capped so an idle
+            # period never turns into a burst.
+            self._next_slot = max(ready, now - _MAX_PACING_CREDIT) + 1.0 / self._rate
 
 
 def _set_query_param(url: str, param: str, value: str) -> str:

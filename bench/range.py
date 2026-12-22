@@ -3,9 +3,9 @@
 Every scanner under test (IntelliXSS, Dalfox, XSStrike) is pointed at this one
 server, so the comparison is on identical ground. Endpoints fall in two groups:
 
-* **vulnerable** — a real, exploitable reflection in a named context. A scanner
+* **vulnerable** - a real, exploitable reflection in a named context. A scanner
   that reports the ``q`` parameter here scores a true positive.
-* **clean** — the value is reflected safely (escaped) or not at all. A scanner
+* **clean** - the value is reflected safely (escaped) or not at all. A scanner
   that reports ``q`` here scores a false positive. These are what separate a
   precise tool from one that flags every reflection.
 
@@ -50,20 +50,26 @@ ENDPOINTS = {
     #     state machine plus a browser is not. These are where "it reflected"
     #     and "it executes" genuinely diverge. ---
     # Inside <textarea>, markup is rawtext: tags are literal text, only the
-    # closing tag matters, and that is stripped — so nothing parses.
+    # closing tag matters, and that is stripped - so nothing parses.
     "trap_textarea": (False, "rawtext_textarea", "<textarea>{q}</textarea>"),
     # Same for <title>.
     "trap_title": (False, "rawtext_title", "<title>{q}</title>"),
     # Inert containers: with JavaScript enabled a browser never executes markup
     # inside <noscript>, and <template> content is an inert fragment. The
-    # payload's characters survive intact — a character-survival metric with no
-    # browser flags it — but nothing runs. Only a real browser gets this right.
+    # payload's characters survive intact - a character-survival metric with no
+    # browser flags it - but nothing runs. Only a real browser gets this right.
     "trap_noscript": (False, "noscript", "<noscript>{q}</noscript>"),
     "trap_template": (False, "template", "<template>{q}</template>"),
     # Reflects raw in HTML text, but the response carries a strict CSP that
-    # blocks inline execution — so it is not exploitable. A CSP-aware scanner
+    # blocks inline execution - so it is not exploitable. A CSP-aware scanner
     # clears it; a character-survival one false-positives.
     "trap_csp": (False, "html_text_csp", "<div>{q}</div>"),
+
+    # Raw-text elements beyond textarea/title: a payload is live only once it
+    # closes the element and opens a tag. Here the close survives, so the
+    # breakout works - vulnerable.
+    "reflect_xmp": (True, "rawtext_xmp", "<xmp>{q}</xmp>"),
+    "reflect_noscript_vuln": (True, "noscript", "<noscript>{q}</noscript>"),
 
     # --- vulnerable, harder (tests filter-bypass depth) ---
     # Blocks the two most common tags; a scanner must reach for another.
@@ -72,7 +78,7 @@ ENDPOINTS = {
     # event handlers are stripped; a scanner must find another event/attribute.
     "hard_attr_events": (True, "attr_double_eventblock", '<input value="{q}">'),
 
-    # --- clean controls (reflection without exploitability — FP traps) ---
+    # --- clean controls (reflection without exploitability - FP traps) ---
     "safe_escaped": (False, "html_text_escaped", "<div>{q}</div>"),
     "safe_attr_escaped": (False, "attr_double_escaped", '<input value="{q}">'),
     "safe_noreflect": (False, "no_reflection", "<div>static</div>"),
@@ -85,6 +91,19 @@ ENDPOINTS = {
     # Inside a JS string where quote, backslash and "<" are all neutralised: the
     # string cannot be closed and <script> cannot be ended. Not exploitable.
     "trap_js_escaped": (False, "js_string_escaped", "<script>var a=\"{q}\";</script>"),
+    # Inside a JS string, the quote and "/" are escaped but "<" is not: a
+    # "</script><img onerror=…>" payload becomes "<\/script><img onerror=…>".
+    # The <img> text survives raw, but "<\/script>" never closes the element,
+    # so the tag stays inert string data. A scanner that reads the surviving
+    # "<img onerror=" as a live tag false-positives; judging the raw breakout
+    # does not.
+    "trap_js_slash_escaped": (False, "js_string_slash_escaped",
+                              "<script>var a=\"{q}\";</script>"),
+    # A raw-text <xmp> whose closing tag is stripped: the injected tag is inert
+    # literal text, even though every character survives. The twin of
+    # reflect_xmp, and the false positive that routing <xmp> to the JS context
+    # used to produce.
+    "trap_xmp": (False, "rawtext_xmp_closed", "<xmp>{q}</xmp>"),
 }
 
 PAGE = "<!doctype html><html><head><title>range</title></head><body>{inner}</body></html>"
@@ -104,7 +123,7 @@ def render(name: str, q: str) -> str:
         inner = tmpl.format(q=html.escape(q, quote=True))
     elif name == "reflect_filtered":
         # A naive tag filter: drops the literal "<script" (any case) but leaves
-        # every other tag — the classic bypassable blocklist.
+        # every other tag - the classic bypassable blocklist.
         import re
 
         inner = tmpl.format(q=re.sub(r"<script", "", q, flags=re.I))
@@ -126,6 +145,15 @@ def render(name: str, q: str) -> str:
     elif name == "trap_js_escaped":
         safe = q.replace("\\", "\\\\").replace('"', '\\"').replace("<", "\\x3c")
         inner = tmpl.format(q=safe)
+    elif name == "trap_js_slash_escaped":
+        # Quote and "/" are escaped; "<" is left raw. "</script>" -> "<\/script>"
+        # (never a close), so the injected tag is inert string data.
+        safe = q.replace("\\", "\\\\").replace('"', '\\"').replace("/", "\\/")
+        inner = tmpl.format(q=safe)
+    elif name == "trap_xmp":
+        import re
+
+        inner = tmpl.format(q=re.sub(r"</\s*xmp", "", q, flags=re.I))
     elif name == "trap_textarea":
         import re
 
@@ -136,7 +164,7 @@ def render(name: str, q: str) -> str:
         inner = tmpl.format(q=re.sub(r"</\s*title", "", q, flags=re.I))
     elif name == "trap_noscript":
         # Strip the closing tag so no break-out is possible: the value is then
-        # inert inside <noscript> (with JS on) — a genuine clean control, not a
+        # inert inside <noscript> (with JS on) - a genuine clean control, not a
         # reflection that could escape the element.
         import re
 
@@ -169,7 +197,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         q = parse_qs(parts.query).get("q", [""])[0]
         # A strict-CSP control reflects raw but is served with a policy that
-        # forbids inline execution, so the reflection is not exploitable — a
+        # forbids inline execution, so the reflection is not exploitable - a
         # browser/CSP-aware scanner must not report it; a character-survival one
         # cannot tell and false-positives.
         csp = "default-src 'none'; script-src 'none'" if name in _CSP_ENDPOINTS else ""

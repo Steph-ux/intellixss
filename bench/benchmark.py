@@ -85,8 +85,10 @@ def build_opener():
     # combinations (a session cookie with ``discard`` and no expiry, in
     # particular), and the resulting request lands on the login page even
     # though the export is valid. Sending the jar as one explicit ``Cookie``
-    # header keeps every value the browser held — which is what the site sees
+    # header keeps every value the browser held - which is what the site sees
     # from the browser itself.
+    if not COOKIE_FILE.exists():
+        return urllib.request.build_opener(urllib.request.BaseHandler()), ""
     raw = json.load(open(COOKIE_FILE, encoding="utf-8-sig"))
     parts = [
         f"{c['name']}={c['value']}"
@@ -145,7 +147,7 @@ def launch(path: str, attempts: int = 3) -> str | None:
 
     PortSwigger's launch redirect intermittently answers 200 with the plain lab
     description instead of building an instance. That is upstream flakiness, not
-    a permission problem, and a second request a few seconds later succeeds — so
+    a permission problem, and a second request a few seconds later succeeds - so
     the launch is retried before being reported as unavailable.
     """
     st, _f, body = get(f"{BASE}/web-security/{path}")
@@ -188,7 +190,7 @@ def discover_pages(inst: str, limit: int = 2) -> list[str]:
 
     Two sources: the article/detail links the landing page offers (the sink of
     most labs sits on one of those), and the account page when the site links
-    it — a lab whose sink is behind a login offers no other route to it.
+    it - a lab whose sink is behind a login offers no other route to it.
     """
     _st, _f, body = get(inst + "/")
     out: list[str] = []
@@ -253,7 +255,7 @@ async def scan_one(url: str, extra: list[str] | None = None) -> dict:
                 # Key by *evidence quality* too: the same sink reports both a
                 # reflection-only lead and the browser-confirmed payload, and
                 # collapsing them by (param, ctx) alone keeps whichever came
-                # second — which hid the confirmed one behind the lead.
+                # second - which hid the confirmed one behind the lead.
                 key = (f.parameter, f.context.value, f.verified_by)
                 row = {
                     "param": f.parameter,

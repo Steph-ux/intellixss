@@ -65,7 +65,7 @@ async def scan_header_xss(
             finding.vulnerability_type = "header_reflected"
             # Browser confirm via route interception is hard for headers;
             # mark reflection-only unless body still executable and browser navigates same URL without header.
-            # For header XSS, browser can't inject custom headers without route — keep reflection.
+            # For header XSS, browser can't inject custom headers without route - keep reflection.
             findings.append(finding)
             log(
                 f"    [VULN] header {header} context={ctx.value} payload={payload[:50]!r}",

@@ -106,6 +106,9 @@ async def form_login(
     headers = build_auth_headers(auth)
     cookies = build_auth_cookies(auth)
 
+    from intellixss.http.client import transport_kwargs
+
+    transport = transport_kwargs(config)
     timeout = aiohttp.ClientTimeout(total=config.timeout)
     async with aiohttp.ClientSession(
         timeout=timeout,
@@ -118,7 +121,7 @@ async def form_login(
         # Fetch login page for hidden fields (csrf)
         extra = {}
         try:
-            async with session.get(login) as resp:
+            async with session.get(login, **transport) as resp:
                 html = await resp.text(errors="replace")
             for m in re.finditer(
                 r'<input[^>]+type=["\']hidden["\'][^>]*>', html, re.I
@@ -137,7 +140,9 @@ async def form_login(
             auth.password_field: auth.password,
         }
         try:
-            async with session.post(login, data=data, allow_redirects=True) as resp:
+            async with session.post(
+                login, data=data, allow_redirects=True, **transport
+            ) as resp:
                 body = await resp.text(errors="replace")
                 status = resp.status
                 jar_cookies = {
